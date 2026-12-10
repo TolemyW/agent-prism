@@ -24,10 +24,10 @@ term() {  # address name state status [extra json]
 print 'do the thing' > "$tmp/p.txt"
 state "{\"terminals\": {}}"
 out=$("$root/bin/dispatch.sh" alpha "$tmp/project" "$tmp/p.txt" --thread demo --dry-run)
-check "dispatch --dry-run puts the proxy in the command" grep -q 'env http_proxy=http://proxy.example:3128 https_proxy=http://proxy.example:3128 claude <prompt 13 bytes>' <<<"$out"
+check "dispatch --dry-run puts the proxy and the task name in the command" grep -q 'env http_proxy=http://proxy.example:3128 https_proxy=http://proxy.example:3128 BASH_SCREEN_AGENT=alpha claude <prompt 13 bytes>' <<<"$out"
 check "dispatch --dry-run names the record in the records dir" grep -q "record: ${tmp:A}/records/tasks/alpha" <<<"$out"
 out=$(AGENT_PRISM_PROXY= "$root/bin/dispatch.sh" alpha "$tmp/project" "$tmp/p.txt" --thread demo --dry-run)
-check "dispatch without a proxy has no env prefix" grep -q -- '--label thread=demo claude <prompt' <<<"$out"
+check "dispatch without a proxy sets only the task name" grep -q -- '--label thread=demo env BASH_SCREEN_AGENT=alpha claude <prompt' <<<"$out"
 "$root/bin/dispatch.sh" alpha "$tmp/project" "$tmp/p.txt" --thread demo >/dev/null
 check "dispatch saves prompt-01.md" cmp -s "$tmp/p.txt" "$tmp/records/tasks/alpha/prompt-01.md"
 check "dispatch logs the start in task.md" grep -q '启动（prompt-01.md），hc t91' "$tmp/records/tasks/alpha/task.md"
@@ -66,7 +66,7 @@ check "resume takes the newest terminal of a name" grep -q '^resume dup .*t6 liv
 check "resume skips working" grep -q '^skip   busy .*state working' <<<"$out"
 check "resume skips one already under the parent" grep -q '^skip   mine .*already under t0' <<<"$out"
 check "resume skips the parent itself" grep -q '^skip   router .*parent terminal itself' <<<"$out"
-check "resume keeps labels and adds the proxy" grep -q -- '--label thread=demo env http_proxy=http://proxy.example:3128 https_proxy=http://proxy.example:3128 claude --resume sid-old-run' <<<"$out"
+check "resume keeps labels, adds the proxy and the task name" grep -q -- '--label thread=demo env http_proxy=http://proxy.example:3128 https_proxy=http://proxy.example:3128 BASH_SCREEN_AGENT=old-run claude --resume sid-old-run' <<<"$out"
 check "resume --dry-run calls nothing that changes state" sh -c "! grep -qE '^(kill|rm|run|send|keys)' '$FAKE_HC_LOG'"
 HC_TERMINAL_ID=t0 "$root/bin/resume.py" old-run dup >/dev/null
 check "resume: live one killed and removed before the new run" sh -c "grep -n -E '^(kill t6|rm t6|run .*--name dup)' '$FAKE_HC_LOG' | cut -d: -f1 | tr '\n' ' ' | grep -qE '^[0-9]+ [0-9]+ [0-9]+ $' && grep -q '^kill t6' '$FAKE_HC_LOG'"

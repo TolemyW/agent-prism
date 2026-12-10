@@ -14,7 +14,8 @@ it looks at the newest terminal of that name:
   finished for another reason (killed or exited on purpose), or closed in TASKS.md.
 
 The new terminal keeps the name and the `task`, `thread` and `screen` labels, gets
-`router=1` and `--outlive-parent`, and gets the proxy from the config.
+`router=1` and `--outlive-parent`, and gets the proxy from the config and
+BASH_SCREEN_AGENT=<name>, as dispatch.sh gives.
 <t> defaults to $HC_TERMINAL_ID, the terminal this runs in.
 
 The session ID comes from the old terminal's `claude.session` label (`hc get <address>`),
@@ -116,7 +117,7 @@ def run_cmd(step, parent, proxy):
         value = labels.get(key) or (step["name"] if key == "task" else None)
         if value:
             cmd += ["--label", "%s=%s" % (key, value)]
-    return cmd + prism_config.proxy_env(proxy) + ["claude", "--resume", step["sid"]]
+    return cmd + prism_config.launch_env(proxy, step["name"]) + ["claude", "--resume", step["sid"]]
 
 
 def wait_finished(address, seconds=15):

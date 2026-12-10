@@ -1,0 +1,181 @@
+// Unit tests for the board's pane switching, against a simulated Herdr app.
+// The app lists a new pane a few ticks after `pane.split`, as the real one does;
+// that delay once made an earlier version split 158 times in a few seconds.
+// usage: node tests/board-switch.test.mjs
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const boardSrc = readFileSync(join(root, "board/mods/agent-prism-board/main.js"), "utf8");
+const previewSrc = readFileSync(join(root, "board/mods/agent-prism-preview/main.js"), "utf8");
+const BOARD = "agent-prism-board", PREVIEW = "agent-prism-preview";
+const TICK = 150; // SETTLE_MS
+
+// ---- a simulated app
+function makeApp({ listDelayTicks = 2 } = {}) {
+  const app = {
+    clock: 1_000_000, tick: 0, panes: [], shared: {}, calls: [], waiting: [], seq: 0,
+    listDelayTicks,
+  };
+  app.add = (p) => { app.panes.push({ tab: "tab1", name: null, focused: false, terminal: null, title: "x", ...p }); };
+  app.run = (name, args = {}) => {
+    app.calls.push([name, args]);
+    if (name === "pane.split") {
+      const id = `pnew${++app.seq}`;
+      app.waiting.push({ at: app.tick + app.listDelayTicks, pane: { pane: id, mod: args.mod, tab: "tab1", props: args.props } });
+    } else if (name === "pane.close") {
+      app.panes = app.panes.filter((p) => p.pane !== args.pane);
+    } else if (name === "pane.rename") {
+      const p = app.panes.find((x) => x.pane === args.pane);
+      if (p) p.name = args.name;
+    }
+    return null;
+  };
+  app.advance = () => {
+    app.tick += 1;
+    app.clock += TICK;
+    for (const w of app.waiting.filter((w) => w.at <= app.tick)) app.add(w.pane);
+    app.waiting = app.waiting.filter((w) => w.at > app.tick);
+  };
+  app.splits = () => app.calls.filter(([n]) => n === "pane.split").length;
+  app.below = () => app.panes.filter((p) => p.mod === PREVIEW || p.mod === "bash-screen");
+  return app;
+}
+
+function loadBoard(app) {
+  const herdr = {
+    exec: async () => ({ stdout: "{}", stderr: "", code: 0 }), theme: () => ({}), appHome: () => "/app",
+    props: () => ({}), checking: () => false, nextCommand: () => new Promise(() => {}),
+    shared: (k) => app.shared[k], setShared: (k, v) => { app.shared[k] = v; return null; },
+    run: app.run, window: () => ({ visible: true }), panes: () => app.panes.map((p) => ({ ...p })),
+    focused: () => ({ tab: "tab1" }),
+  };
+  class View {}
+  const body = boardSrc
+    .replace(/^import .*$/gm, "")
+    .replace("export default class Board", "class Board") + "\nreturn Board;";
+  const Board = new Function("View", "div", "v_flex", "h_flex", ...Object.keys(herdr), body)(
+    View, () => ({}), () => ({}), () => ({}), ...Object.values(herdr));
+  const board = new Board();
+  const cx = { focus_handle: () => ({ focus() {} }), timer: { every() {}, after() {} }, spawn() {}, notify() {} };
+  board.init({}, cx);
+  return board;
+}
+
+const realNow = Date.now;
+function scenario(name, opts, fn) {
+  const app = makeApp(opts);
+  Date.now = () => app.clock;
+  try {
+    app.add({ pane: "pterm", terminal: "t1" });
+    app.add({ pane: "pboard", mod: BOARD, focused: true });
+    app.add({ pane: "ppreview", mod: PREVIEW });
+    const board = loadBoard(app);
+    board.tasks = [
+      { address: "t5", name: "demo-task", screen: "host-a/session-1", state: "waiting" },
+      { address: "t6", name: "other-task", screen: null, state: "done" },
+    ];
+    board.screens = { "host-a/session-1": { users: ["demo-task"] } };
+    board.select({ kind: "agent", task: board.tasks[0] });
+    const run = (ticks, each, bound = true) => {
+      for (let i = 0; i < ticks; i++) {
+        each?.(i); app.advance(); board.settle();
+        if (bound) assert.ok(app.below().length <= 2, `${name}: ${app.below().length} panes under the board`);
+      }
+    };
+    fn({ app, board, run });
+    console.log(`ok    ${name}`);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+// ---- tests
+scenario("no switch while the selection needs what is already there", {}, ({ app, run }) => {
+  run(40);
+  assert.equal(app.splits(), 0);
+});
+
+scenario("screen row: one split, old preview closed, bash-screen pane named", { listDelayTicks: 5 }, ({ app, board, run }) => {
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(60); // 9 s, with the app listing the new pane 0.75 s late
+  assert.equal(app.splits(), 1);
+  const below = app.below();
+  assert.equal(below.length, 1);
+  assert.equal(below[0].mod, "bash-screen");
+  assert.ok(below[0].name.startsWith("屏幕 host-a · session-1 · 由 demo-task 操作"));
+  assert.deepEqual(below[0].props, { host: "host-a", session: "session-1" });
+  assert.equal(app.panes.length, 3);
+});
+
+scenario("back to the agent row: the preview returns, bash-screen pane closed", {}, ({ app, board, run }) => {
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(20);
+  board.select({ kind: "agent", task: board.tasks[0] });
+  run(20);
+  assert.equal(app.splits(), 2);
+  assert.deepEqual(app.below().map((p) => p.mod), [PREVIEW]);
+  assert.equal(app.panes.length, 3);
+});
+
+scenario("a key held down switches once, at the row where it stops", {}, ({ app, board, run }) => {
+  run(10, () => board.move(1)); // moving every tick never settles
+  assert.equal(app.splits(), 0);
+  run(20);
+  assert.ok(app.splits() <= 1);
+});
+
+scenario("a pane the app lists only after PENDING_MS: no second split", { listDelayTicks: 30 }, ({ app, board, run }) => {
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(200); // 30 s
+  assert.equal(app.splits(), 1);
+});
+
+scenario("flipping rows all minute: at most 8 splits, then it stops and says so", { listDelayTicks: 1 }, ({ app, board, run }) => {
+  run(400, (i) => { if (i % 4 === 0) board.jump(); }); // 60 s, a switch asked for every 0.6 s
+  assert.ok(app.splits() <= 8, `splits ${app.splits()}`);
+  assert.ok(board.stopped, "stopped is set");
+  assert.ok(app.panes.length <= 4);
+});
+
+scenario("several of its panes under the board: it stops instead of adding", {}, ({ app, board, run }) => {
+  app.add({ pane: "pextra1", mod: PREVIEW });
+  app.add({ pane: "pextra2", mod: PREVIEW });
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(10, null, false);
+  assert.equal(app.splits(), 0);
+  assert.ok(board.stopped);
+  assert.equal(app.below().length, 1, "the extra ones are closed");
+});
+
+scenario("bash-screen panes the CLI opened are not touched", {}, ({ app, board, run }) => {
+  app.add({ pane: "pcli", mod: "bash-screen", name: "bash-screen" });
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(20);
+  assert.ok(app.panes.some((p) => p.pane === "pcli"));
+});
+
+scenario("close: the board and only its own panes go", {}, ({ app, board }) => {
+  app.add({ pane: "pcli", mod: "bash-screen", name: "bash-screen" });
+  board.closePanes();
+  assert.deepEqual(app.panes.map((p) => p.pane).sort(), ["pcli", "pterm"]);
+});
+
+scenario("the pane list it publishes has no titles or names", {}, ({ app, run }) => {
+  run(2);
+  const v = app.shared["agent-prism-board.panes"];
+  assert.equal(v.count, 3);
+  for (const p of v.panes) assert.deepEqual(Object.keys(p).sort(), ["focused", "mod", "pane"]);
+});
+
+// ---- names: every match uses the new names, in both mods
+for (const [file, src] of [["board", boardSrc], ["preview", previewSrc]]) {
+  assert.ok(!/router-board/.test(src), `${file} still mentions router-board`);
+}
+const key = (src) => src.match(/const SELECTED = "([^"]+)"/)[1];
+assert.equal(key(boardSrc), key(previewSrc));
+assert.equal(key(boardSrc), "agent-prism-board.selected");
+console.log("ok    both mods use the new names and the same selection key");
+console.log("\nall passed");

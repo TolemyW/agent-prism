@@ -36,21 +36,26 @@ def _file_values():
     return values
 
 
+def value(key, default=""):
+    """A setting: the environment (even when empty), else the config file, else default."""
+    if key in os.environ:
+        return os.environ[key]
+    return _file_values().get(key, default)
+
+
 def proxy():
     """Proxy for launched agents; '' means none. An empty AGENT_PRISM_PROXY turns it off."""
-    if "AGENT_PRISM_PROXY" in os.environ:
-        return os.environ["AGENT_PRISM_PROXY"]
-    return _file_values().get("AGENT_PRISM_PROXY", "")
+    return value("AGENT_PRISM_PROXY")
 
 
 def records():
     """Records directory, or None when not configured."""
-    value = os.environ.get("AGENT_PRISM_RECORDS") or _file_values().get("AGENT_PRISM_RECORDS")
-    if not value and os.path.isfile("TASKS.md"):
-        value = os.getcwd()
-    return os.path.realpath(os.path.expanduser(value)) if value else None
+    path = os.environ.get("AGENT_PRISM_RECORDS") or _file_values().get("AGENT_PRISM_RECORDS")
+    if not path and os.path.isfile("TASKS.md"):
+        path = os.getcwd()
+    return os.path.realpath(os.path.expanduser(path)) if path else None
 
 
-def proxy_env(url):
-    """The `env ...` prefix that hands the proxy to a launched agent."""
-    return ["env", "http_proxy=" + url, "https_proxy=" + url] if url else []
+def launch_env(url, name):
+    """The `env ...` prefix for a launched agent: the proxy, and its task name for bash-screen."""
+    return ["env"] + (["http_proxy=" + url, "https_proxy=" + url] if url else []) + ["BASH_SCREEN_AGENT=" + name]

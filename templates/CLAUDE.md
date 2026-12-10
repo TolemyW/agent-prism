@@ -18,6 +18,7 @@ bin/status.sh        列出所有 router 派出的终端
 bin/tlog.py          往 task.md 的「时间线」末尾插一行
 bin/resume.py        把 router 的 agent 接回到本终端名下（claude --resume）
 bin/compact.py       给一个 agent 执行 /compact，报告前后的 ctx
+board/open.sh        在本终端右边打开任务看板（close.sh 关掉）
 ```
 
 ---

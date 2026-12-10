@@ -26,11 +26,14 @@ if hc get "$name" >/dev/null 2>&1; then echo "a live terminal is already named $
 
 rec="$PRISM_RECORDS/tasks/$name"
 now=$(date '+%Y-%m-%d %H:%M')
-proxy_env=()
-[[ -n $PRISM_PROXY ]] && proxy_env=(env "http_proxy=$PRISM_PROXY" "https_proxy=$PRISM_PROXY")
+# The agent's environment: the proxy (hc run does not go through ~/.zshrc), and its task
+# name for bash-screen, whose action log then names the task instead of claude-<pid>.
+launch_env=(env)
+[[ -n $PRISM_PROXY ]] && launch_env+=("http_proxy=$PRISM_PROXY" "https_proxy=$PRISM_PROXY")
+launch_env+=("BASH_SCREEN_AGENT=$name")
 cmd=(hc run --bg --json --name "$name" --cwd "$cwd" --outlive-parent
      --label router=1 --label "task=$name" --label "thread=$thread"
-     $proxy_env "$kind" "$(<"$prompt")")
+     $launch_env "$kind" "$(<"$prompt")")
 
 if (( dry )); then
   print -r -- "record: $rec"; print -r -- "${cmd[1,-2]} <prompt $(wc -c <"$prompt" | tr -d ' ') bytes>"; exit 0

@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Connect agent-prism's tools to a records directory.
-# usage: install.sh <records-dir> [--proxy <url>] [--init] [--dry-run]
+# usage: install.sh <records-dir> [--proxy <url>] [--init] [--board] [--dry-run]
 #
 # - Writes thin wrappers into <records-dir>/bin/, one per tool in this checkout's bin/,
 #   with the same file names. Each wrapper sets AGENT_PRISM_RECORDS to <records-dir> and
@@ -10,22 +10,26 @@
 # - Config ~/.config/agent-prism/config (or $AGENT_PRISM_CONFIG): adds AGENT_PRISM_RECORDS
 #   if it has none, and sets AGENT_PRISM_PROXY when --proxy is given.
 # - --init: creates TASKS.md and tasks/ from templates/ when they are missing.
+# - --board: installs the board mods in the Herdr app (board/install.sh), and puts
+#   board/open.sh and board/close.sh wrappers in <records-dir>. A board/ there holding
+#   anything else is first moved aside whole to board.bak-<YYYY-MM-DD>/.
 # Run it again after adding a tool; wrappers it made before are replaced without a new backup.
 set -eu
 prism=${0:A:h}
 marker="agent-prism wrapper"
-records="" proxy="" set_proxy=0 init=0 dry=0
+records="" proxy="" set_proxy=0 init=0 board=0 dry=0
 while (( $# )); do
   case $1 in
     --proxy) proxy=$2; set_proxy=1; shift 2 ;;
     --init) init=1; shift ;;
+    --board) board=1; shift ;;
     --dry-run) dry=1; shift ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) print -u2 "unknown option: $1"; exit 2 ;;
     *) [[ -z $records ]] || { print -u2 "one records directory only"; exit 2; }; records=$1; shift ;;
   esac
 done
-[[ -n $records ]] || { print -u2 "usage: install.sh <records-dir> [--proxy <url>] [--init] [--dry-run]"; exit 2; }
+[[ -n $records ]] || { print -u2 "usage: install.sh <records-dir> [--proxy <url>] [--init] [--board] [--dry-run]"; exit 2; }
 [[ -d $records ]] || { print -u2 "no such directory: $records"; exit 2; }
 records=${records:A}
 [[ $records != $prism && $records != $prism/* ]] || { print -u2 "the records directory must be outside agent-prism"; exit 2; }
@@ -99,4 +103,34 @@ exec \"$prism/bin/$name\" \"\$@\"" ;;
   mv -f "$tmp" "$bin/$name"
   print -r -- "wrapper: $bin/$name"
 done
+# --- board
+if (( board )); then
+  if (( dry )); then "$prism/board/install.sh" --dry-run; else "$prism/board/install.sh"; fi
+  bdir=$records/board
+  bforeign=()
+  if [[ -d $bdir ]]; then
+    for f in "$bdir"/*(ND); do
+      grep -q "$marker" "$f" 2>/dev/null || bforeign+=("${f:t}")
+    done
+  fi
+  if (( ${#bforeign} )); then
+    bbackup=$records/board.bak-$(date +%Y-%m-%d)
+    [[ ! -e $bbackup ]] || { print -u2 "backup $bbackup already exists; move it away first"; exit 1; }
+    print -r -- "backup: board/ -> $bbackup/"
+    do_ mv "$bdir" "$bbackup"
+  fi
+  do_ mkdir -p "$bdir"
+  for name in open.sh close.sh; do
+    body="#!/bin/sh
+# $marker (made by install.sh). Tools: $prism. Records: the directory above this board/.
+AGENT_PRISM_RECORDS=\$(cd \"\$(dirname \"\$0\")/..\" && pwd -P)
+export AGENT_PRISM_RECORDS
+exec \"$prism/board/$name\" \"\$@\""
+    if (( dry )); then print -r -- "would: write $bdir/$name"; continue; fi
+    print -r -- "$body" > "$bdir/.$name.tmp.$$"
+    chmod 755 "$bdir/.$name.tmp.$$"
+    mv -f "$bdir/.$name.tmp.$$" "$bdir/$name"
+    print -r -- "wrapper: $bdir/$name"
+  done
+fi
 (( dry )) || print -r -- "done. Try: (cd ${(q)records} && bin/status.sh)"

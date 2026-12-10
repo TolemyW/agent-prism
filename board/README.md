@@ -20,7 +20,8 @@
 1. 同时只换一个：分窗后到新窗格出现之前不再分窗；3 秒还没出现就放弃这一次，同一个选中不再重试。
 2. 1 分钟内最多换 8 次，超过就停止自动切换，看板标题栏出红字，按 r 恢复。
 3. 看板下面出现两个以上它自己的窗格时，关掉多余的并停止自动切换（同样按 r 恢复）。
-4. 看板只认这几种窗格：插件名 `agent-prism-board`、`agent-prism-preview`，以及名字以「屏幕 」开头的 `bash-screen` 窗格。bash-screen 命令行自己弹出的窗格不碰。这些名字都是 `main.js` 顶部的常量；改名时要一起改，`tests/board-switch.test.mjs` 会检查。
+4. 焦点不动：应用会把焦点给新分出的窗格；换完后看板把焦点还给原来有焦点的窗格（通常是 router 终端，人正在里面打字）。原来有焦点的正是被换掉的窗格时，焦点留给顶替它的新窗格。
+5. 看板只认这几种窗格：插件名 `agent-prism-board`、`agent-prism-preview`，以及名字以「屏幕 」开头的 `bash-screen` 窗格。bash-screen 命令行自己弹出的窗格不碰。这些名字都是 `main.js` 顶部的常量；改名时要一起改，`tests/board-switch.test.mjs` 会检查。
 
 `tests/board-switch.test.mjs` 用模拟的应用（新窗格延迟几拍才列出）覆盖上面几条。
 
@@ -53,9 +54,10 @@ board/uninstall.sh          # 关掉看板并删掉插件；bash-screen 自己�
 ## 按键和命令
 
 - 点一行：下面显示它。
-- 先点一下看板让它拿到键盘，然后：↑↓ 或 j/k 移动；Enter 或空格在 agent 和它操作的屏幕之间跳；o 操作选中的那一行（agent 行打开应用自带的浮窗，屏幕行放大 bash-screen 窗格，点顶上「Zoomed」还原）；r 立即刷新（也解除自动切换的停止）。
+- 先点一下看板让它拿到键盘，然后：↑↓ 或 j/k 移动；Enter 或空格在 agent 和它操作的屏幕之间跳；o 操作选中的那一行（agent 行打开应用自带的浮窗，屏幕行放大 bash-screen 窗格）；r 立即刷新（也解除自动切换的停止）。
+- 放大后看板被藏起来，按键到不了看板。还原：点顶上的「Zoomed」，或命令行 `herdr-app do pane.zoom '{"pane":"<bash-screen 窗格 ID>"}'`（`pane.zoom` 是开关，再发一次就还原；窗格 ID 在共享状态 `agent-prism-board.panes` 里）。
 
-同样的操作可以从命令行发（只送到正在显示的看板）：
+同样的操作可以从命令行发。**只送到正在显示的看板**：看板所在的标签页没在显示时，应用会回 `unknown command`，什么也不做。
 
 ```sh
 herdr-app do agent-prism-board.down     # 下一行；up 上一行

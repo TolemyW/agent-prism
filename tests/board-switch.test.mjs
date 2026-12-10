@@ -27,6 +27,8 @@ function makeApp({ listDelayTicks = 2 } = {}) {
       app.waiting.push({ at: app.tick + app.listDelayTicks, pane: { pane: id, mod: args.mod, tab: "tab1", props: args.props } });
     } else if (name === "pane.close") {
       app.panes = app.panes.filter((p) => p.pane !== args.pane);
+    } else if (name === "pane.focus") {
+      for (const p of app.panes) p.focused = p.pane === args.pane;
     } else if (name === "pane.rename") {
       const p = app.panes.find((x) => x.pane === args.pane);
       if (p) p.name = args.name;
@@ -36,11 +38,16 @@ function makeApp({ listDelayTicks = 2 } = {}) {
   app.advance = () => {
     app.tick += 1;
     app.clock += TICK;
-    for (const w of app.waiting.filter((w) => w.at <= app.tick)) app.add(w.pane);
+    // As in the app, a new pane takes the focus when it shows up.
+    for (const w of app.waiting.filter((w) => w.at <= app.tick)) {
+      for (const p of app.panes) p.focused = false;
+      app.add({ ...w.pane, focused: true });
+    }
     app.waiting = app.waiting.filter((w) => w.at > app.tick);
   };
   app.splits = () => app.calls.filter(([n]) => n === "pane.split").length;
   app.below = () => app.panes.filter((p) => p.mod === PREVIEW || p.mod === "bash-screen");
+  app.focused = () => app.panes.find((p) => p.focused)?.pane;
   return app;
 }
 
@@ -69,8 +76,8 @@ function scenario(name, opts, fn) {
   const app = makeApp(opts);
   Date.now = () => app.clock;
   try {
-    app.add({ pane: "pterm", terminal: "t1" });
-    app.add({ pane: "pboard", mod: BOARD, focused: true });
+    app.add({ pane: "pterm", terminal: "t1", focused: true });
+    app.add({ pane: "pboard", mod: BOARD });
     app.add({ pane: "ppreview", mod: PREVIEW });
     const board = loadBoard(app);
     board.tasks = [
@@ -118,6 +125,31 @@ scenario("back to the agent row: the preview returns, bash-screen pane closed", 
   assert.equal(app.splits(), 2);
   assert.deepEqual(app.below().map((p) => p.mod), [PREVIEW]);
   assert.equal(app.panes.length, 3);
+});
+
+scenario("switching leaves the focus on the terminal the person types in", { listDelayTicks: 3 }, ({ app, board, run }) => {
+  assert.equal(app.focused(), "pterm");
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(20);
+  assert.equal(app.focused(), "pterm");
+  board.select({ kind: "agent", task: board.tasks[0] });
+  run(20);
+  assert.equal(app.focused(), "pterm");
+  assert.equal(app.splits(), 2);
+});
+
+scenario("focus on the board stays on the board", {}, ({ app, board, run }) => {
+  app.run("pane.focus", { pane: "pboard" });
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(20);
+  assert.equal(app.focused(), "pboard");
+});
+
+scenario("focus in the replaced pane moves to the pane in its place", {}, ({ app, board, run }) => {
+  app.run("pane.focus", { pane: "ppreview" });
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(20);
+  assert.equal(app.panes.find((p) => p.focused)?.mod, "bash-screen");
 });
 
 scenario("a key held down switches once, at the row where it stops", {}, ({ app, board, run }) => {

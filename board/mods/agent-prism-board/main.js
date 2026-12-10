@@ -185,8 +185,10 @@ export default class Board extends View {
     }
     this.splits.push(now);
     this.pending = {
-      want, own: own.pane, old: cur?.pane ?? null, focused: own.focused, at: now, height: this.size?.height ?? null,
+      want, own: own.pane, old: cur?.pane ?? null, at: now, height: this.size?.height ?? null,
       before: new Set(panes().map((p) => p.pane)),
+      // The app focuses a new pane; finish() gives focus back to the pane that had it.
+      refocus: panes().find((p) => p.focused)?.pane ?? null,
     };
     run("pane.split", { direction: "down", pane: (cur ?? own).pane, mod: want.mod, ...(want.props ? { props: want.props } : {}) });
     this.finish();
@@ -205,7 +207,9 @@ export default class Board extends View {
     this.pending = null;
     if (p.want.name) run("pane.rename", { pane: fresh.pane, name: p.want.name });
     if (p.old) run("pane.close", { pane: p.old });
-    if (p.focused) run("pane.focus", { pane: p.own });
+    // Focus goes back where it was (usually the terminal the person types in), unless
+    // it was in the pane just replaced: then the new pane in its place keeps it.
+    if (p.refocus && p.refocus !== p.old && p.refocus !== fresh.pane) run("pane.focus", { pane: p.refocus });
     this.placed = p.want.key;
     // The closed pane's room goes to the board above it: move the border back.
     if (p.old && p.height) this.restore = { pane: p.own, height: p.height, at: Date.now() };

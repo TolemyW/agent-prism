@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""A stand-in for `hc` in tests. It never touches a real terminal.
+
+State: JSON file $FAKE_HC_STATE, {"terminals": {address: {...hc get fields..., "screen_text": "..."}}}.
+Every call is appended to $FAKE_HC_LOG, one line each.
+Supports: ls, get, read, send, keys, wait, kill, rm, run.
+"""
+import json
+import os
+import sys
+
+state_path, log_path = os.environ["FAKE_HC_STATE"], os.environ["FAKE_HC_LOG"]
+args = sys.argv[1:]
+with open(log_path, "a") as f:
+    f.write(" ".join(args) + "\n")
+db = json.load(open(state_path))
+ts = db["terminals"]
+
+
+def save():
+    json.dump(db, open(state_path, "w"), indent=1)
+
+
+def find(ref, live_only=True):
+    for a, t in ts.items():
+        if (a == ref or t.get("name") == ref) and (t.get("state") == "live" or not live_only):
+            return t
+    if ref in ts:
+        return ts[ref]
+    sys.exit("fake-hc: no terminal " + ref)
+
+
+def opt(name):
+    return [args[i + 1] for i, x in enumerate(args) if x == name]
+
+
+cmd = args[0]
+if cmd == "ls":
+    want = dict(x.split("=", 1) for x in opt("--label"))
+    rows = [{"address": a, "name": t.get("name"), "state": t["state"],
+             "status": (t.get("status") or {}).get("state"), "turn": t.get("turn", 0)}
+            for a, t in ts.items()
+            if ("--all" in args or t["state"] == "live")
+            and all((t.get("labels") or {}).get(k) == v for k, v in want.items())]
+    print(json.dumps({"terminals": rows}))
+elif cmd == "get":
+    t = find(args[1], live_only=False)
+    print(json.dumps({k: v for k, v in t.items() if k != "screen_text"}))
+elif cmd == "read":
+    print(find(args[1]).get("screen_text", ""))
+elif cmd == "keys":
+    t = find(args[1])
+    if t.get("on_keys"):
+        t.update(t.pop("on_keys"))
+    save()
+elif cmd == "wait":
+    t = find(args[1])
+    if t.get("on_wait"):
+        t.update(t.pop("on_wait"))
+    save()
+    print(json.dumps({"terminal": t["address"], "status": (t.get("status") or {}).get("state")}))
+elif cmd == "send":
+    print(json.dumps({"sent": True}))
+elif cmd == "kill":
+    find(args[1])["state"] = "finished"
+    save()
+elif cmd == "rm":
+    ts.pop(find(args[1], live_only=False)["address"])
+    save()
+elif cmd == "run":
+    n = 1
+    while "t9%d" % n in ts:
+        n += 1
+    addr = "t9%d" % n
+    name = opt("--name")[0]
+    ts[addr] = {"address": addr, "name": name, "state": "live", "parent": (opt("--parent") or ["t0"])[0],
+                "cwd": opt("--cwd")[0], "created_ms": 9e12, "status": {"app": "claude-code", "state": "idle"},
+                "labels": dict(x.split("=", 1) for x in opt("--label"))}
+    save()
+    print(json.dumps({"address": addr, "name": name}))
+else:
+    sys.exit("fake-hc: unsupported " + cmd)

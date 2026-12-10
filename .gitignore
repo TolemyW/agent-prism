@@ -1,0 +1,9 @@
+# 本机配置和临时文件不进仓库
+/tmp/
+*.tmp.*
+.DS_Store
+__pycache__/
+*.pyc
+# Herdr 应用装插件时自动加进插件目录的文件
+board/mods/*/jsconfig.json
+board/mods/*/gpui-kit.d.ts

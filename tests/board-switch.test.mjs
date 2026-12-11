@@ -57,7 +57,7 @@ function loadBoard(app) {
     props: () => ({}), checking: () => false, nextCommand: () => new Promise(() => {}),
     shared: (k) => app.shared[k], setShared: (k, v) => { app.shared[k] = v; return null; },
     run: app.run, window: () => ({ visible: app.visible !== false }), panes: () => app.panes.map((p) => ({ ...p })),
-    focused: () => ({ tab: "tab1" }),
+    focused: () => ({ tab: app.shownTab ?? "tab1" }),
   };
   class View {}
   const body = boardSrc
@@ -236,6 +236,43 @@ scenario("a hidden window keeps reading only while a screen pane is under the bo
   run(40);
   every({});
   assert.equal(reads, 1, "did not read with a hidden window and a screen pane below");
+});
+
+// In a hidden tab no pane has the app's focus; the app still gives a new pane that tab's focus.
+const hide = (app) => { app.shownTab = "tab2"; app.tabFocus = app.focused(); for (const p of app.panes) p.focused = false; };
+const show = (app) => { app.shownTab = undefined; for (const p of app.panes) p.focused = p.pane === app.tabFocus; };
+
+scenario("hidden tab: a screen pane no longer wanted closes at once, nothing is split", {}, ({ app, board, run }) => {
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(40);
+  const splits = app.splits();
+  board.size = { height: 400 };
+  hide(app);
+  board.select({ kind: "agent", task: board.tasks[0] });
+  run(40);
+  assert.equal(app.splits(), splits, "split in a hidden tab");
+  assert.equal(app.below().length, 0, "the bash-screen pane is still open");
+  assert.equal(app.shared["agent-prism-board.panes"].panes.filter((p) => p.screen).length, 0);
+  show(app);
+  let restored = null;
+  run(40, () => { if (board.restore) restored = board.restore.height; });
+  assert.equal(restored, 400, "the board's height before the close is not put back");
+  assert.equal(app.splits(), splits + 1);
+  assert.deepEqual(app.below().map((p) => p.mod), [PREVIEW]);
+  assert.equal(app.focused(), "pterm", "focus not given back once the tab is shown");
+});
+
+scenario("hidden tab: a preview stays until the tab is shown, then switches", {}, ({ app, board, run }) => {
+  hide(app);
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(40);
+  assert.equal(app.splits(), 0, "split in a hidden tab");
+  assert.deepEqual(app.below().map((p) => p.pane), ["ppreview"]);
+  show(app);
+  run(40);
+  assert.equal(app.splits(), 1);
+  assert.deepEqual(app.below().map((p) => p.mod), ["bash-screen"]);
+  assert.equal(app.focused(), "pterm");
 });
 
 // ---- names: every match uses the new names, in both mods

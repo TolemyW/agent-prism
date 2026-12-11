@@ -77,6 +77,7 @@ export default class Board extends View {
     this.placed = null; // key of what was last put under the board
     this.settling = null; // { key, since } of a selection waiting to be put there
     this.pending = null; // a split asked for, until the new pane shows up
+    this.reopen = null; // { height }: a pane under the board closed in a hidden tab, to put back once shown
     this.splits = []; // when the last splits were asked for
     this.stopped = null; // why switching stopped, after too many splits
     this.size = null; // of the board's pane
@@ -185,7 +186,20 @@ export default class Board extends View {
       this.placed = want.key;
       return;
     }
-    if (!cur) {
+    // In a tab that is not shown, a split takes that tab's focus, and the board
+    // cannot see which pane had it to give it back: switching waits until the tab
+    // is shown. A bash-screen pane that is no longer wanted closes at once, since
+    // it keeps looking at its session and so starts it again once it is stopped;
+    // what is selected takes its place when the tab is shown.
+    if (this.tabHidden(own)) {
+      if (cur?.mod === "bash-screen") {
+        run("pane.close", { pane: cur.pane });
+        this.reopen = { height: this.size?.height ?? null };
+        this.placed = null;
+      }
+      return;
+    }
+    if (!cur && !this.reopen) {
       if (!create || Date.now() - this.asked < OPENING_MS) return;
       this.asked = Date.now();
     }
@@ -196,8 +210,11 @@ export default class Board extends View {
       return;
     }
     this.splits.push(now);
+    const reopen = Boolean(this.reopen);
+    const height = this.reopen?.height ?? this.size?.height ?? null;
+    this.reopen = null;
     this.pending = {
-      want, own: own.pane, old: cur?.pane ?? null, at: now, height: this.size?.height ?? null,
+      want, own: own.pane, old: cur?.pane ?? null, at: now, height, reopen,
       before: new Set(panes().map((p) => p.pane)),
       // The app focuses a new pane; finish() gives focus back to the pane that had it.
       refocus: panes().find((p) => p.focused)?.pane ?? null,
@@ -224,7 +241,14 @@ export default class Board extends View {
     if (p.refocus && p.refocus !== p.old && p.refocus !== fresh.pane) run("pane.focus", { pane: p.refocus });
     this.placed = p.want.key;
     // The closed pane's room goes to the board above it: move the border back.
-    if (p.old && p.height) this.restore = { pane: p.own, height: p.height, at: Date.now() };
+    // After a pane closed in a hidden tab, the board had all of it: the same.
+    if ((p.old || p.reopen) && p.height) this.restore = { pane: p.own, height: p.height, at: Date.now() };
+  }
+
+  // The board's tab is not the one the app shows.
+  tabHidden(own) {
+    const tab = focused()?.tab;
+    return tab != null && tab !== own.tab;
   }
 
   // Once the board has grown by the closed pane's room, gives that back to the

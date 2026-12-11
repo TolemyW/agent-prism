@@ -21,11 +21,12 @@
 2. 1 分钟内最多换 8 次，超过就停止自动切换，看板标题栏出红字，按 r 恢复。
 3. 看板下面出现两个以上它自己的窗格时，关掉多余的并停止自动切换（同样按 r 恢复）。
 4. 焦点不动：应用会把焦点给新分出的窗格；换完后看板把焦点还给原来有焦点的窗格（通常是 router 终端，人正在里面打字）。原来有焦点的正是被换掉的窗格时，焦点留给顶替它的新窗格。
-5. 看板只认这几种窗格：插件名 `agent-prism-board`、`agent-prism-preview`，以及名字以「屏幕 」开头的 `bash-screen` 窗格。bash-screen 命令行自己弹出的窗格不碰。这些名字都是 `main.js` 顶部的常量；改名时要一起改，`tests/board-switch.test.mjs` 会检查。
+5. 屏幕行消失要及时换走：bash-screen 窗格每 1.5 秒看一次会话，看一个停掉的会话会把它重新启动。看板窗口隐藏时平常不刷新，但下面开着 bash-screen 窗格时照常每 3 秒刷新，标签去掉后照样换走。停会话用 `bin/screen-stop.py`（先去标签、等窗格换走、再停、再复查），不要在窗格还开着时直接 `bash-screen stop`。
+6. 看板只认这几种窗格：插件名 `agent-prism-board`、`agent-prism-preview`，以及名字以「屏幕 」开头的 `bash-screen` 窗格。bash-screen 命令行自己弹出的窗格不碰。这些名字都是 `main.js` 顶部的常量；改名时要一起改，`tests/board-switch.test.mjs` 会检查。
 
 `tests/board-switch.test.mjs` 用模拟的应用（新窗格延迟几拍才列出）覆盖上面几条。
 
-**盯窗格数量**：看板把它所在标签页的窗格写进共享状态 `agent-prism-board.panes`（只有窗格 ID、插件名、是否有焦点，没有标题和命令行），从外面读 `~/.config/herdr-app/shared.json` 就能看：
+**盯窗格数量**：看板把它所在标签页的窗格写进共享状态 `agent-prism-board.panes`（只有窗格 ID、插件名、是否有焦点，看板开的 bash-screen 窗格再加一个 `screen`，值是它显示的 `<主机>/<会话>`；没有标题和命令行），从外面读 `~/.config/herdr-app/shared.json` 就能看：
 
 ```sh
 python3 -c 'import json,os; d=json.load(open(os.path.expanduser("~/.config/herdr-app/shared.json"))); print(d.get("agent-prism-board.panes"))'
@@ -106,5 +107,5 @@ board/
 - `board-data.py` 只从 `hc get` 里取 `status.msg`、`status_ms`、`foreground.pid` 和 `task` / `thread` / `screen` / `board` 四个标签；终端的 `title` 和 `foreground.argv`（可能含命令行里的密码）在脚本里就丢掉，不进插件、不落盘。
 - 上下文占用要读一次终端屏幕，只取 `ctx:NN%` 这个数，屏幕文字不保存。
 - agent 终端预览显示 `hc read` 的屏幕文字，只在内存里，不写文件、不写日志。
-- 共享状态 `agent-prism-board.panes` 只有窗格 ID、插件名和焦点，不含窗格标题（终端标题）和名字。
+- 共享状态 `agent-prism-board.panes` 只有窗格 ID、插件名、焦点，以及看板开的 bash-screen 窗格显示的 `<主机>/<会话>`，不含窗格标题（终端标题）和名字。
 - 屏幕行下面的 bash-screen 窗格不接管时只截图；按了 Take over 之后点击和按键才发到远程屏幕。看板自己不往任何终端或会话发输入。

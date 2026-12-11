@@ -39,6 +39,15 @@ const RESTORE_MS = 1500;
 // bash-screen panes the board put under itself are named this way; others are not touched.
 const SCREEN_NAME = "屏幕 ";
 
+// The screen label (<host>/<session>, or <session> on the default host) a
+// bash-screen pane the board named shows; null for any other pane.
+function screenOf(p) {
+  if (p.mod !== "bash-screen" || !String(p.name ?? "").startsWith(SCREEN_NAME)) return null;
+  const [host, session] = String(p.name).slice(SCREEN_NAME.length).split(" · ");
+  if (!session) return null;
+  return host === "default host" ? session : `${host}/${session}`;
+}
+
 // Order and look of each state; the first three need the person.
 const STATES = {
   blocked: { rank: 0, label: "卡审批", color: (t) => t.blocked, needs: true },
@@ -75,7 +84,10 @@ export default class Board extends View {
     this.handle = cx.focus_handle();
     if (checking()) return;
     cx.timer.every(INTERVAL_MS, (cx) => {
-      if (window()?.visible === false) return;
+      // A hidden window still reads while a bash-screen pane is under the board:
+      // that pane keeps looking at its session (which starts it again if it was
+      // stopped), so a screen row whose label went must still take it away.
+      if (window()?.visible === false && !this.belowPanes().some((p) => p.mod === "bash-screen")) return;
       this.refresh(cx);
     });
     cx.timer.every(SETTLE_MS, (_cx) => this.settle());
@@ -252,10 +264,14 @@ export default class Board extends View {
   }
 
   // Publishes the board tab's panes, so a person or script can watch their number.
-  // Only ids, mods and focus: no titles, names or command lines.
+  // Only ids, mods, focus and, for a bash-screen pane the board named, the screen
+  // label it shows (bin/screen-stop.py waits for it to go): no titles, names or command lines.
   publishPanes() {
     const own = this.ownPane();
-    const list = own ? panes().filter((p) => p.tab === own.tab).map((p) => ({ pane: p.pane, mod: p.mod ?? null, focused: Boolean(p.focused) })) : [];
+    const list = own ? panes().filter((p) => p.tab === own.tab).map((p) => {
+      const screen = screenOf(p);
+      return { pane: p.pane, mod: p.mod ?? null, focused: Boolean(p.focused), ...(screen ? { screen } : {}) };
+    }) : [];
     const value = { count: list.length, panes: list, splits: this.splits.length, stopped: this.stopped };
     if (JSON.stringify(value) !== JSON.stringify(shared(PANES_KEY))) setShared(PANES_KEY, { ...value, at: Date.now() });
   }

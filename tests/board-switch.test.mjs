@@ -16,7 +16,7 @@ const TICK = 150; // SETTLE_MS
 // ---- a simulated app
 function makeApp({ listDelayTicks = 2 } = {}) {
   const app = {
-    clock: 1_000_000, tick: 0, panes: [], shared: {}, calls: [], waiting: [], seq: 0,
+    clock: 1_000_000, tick: 0, panes: [], shared: {}, calls: [], waiting: [], seq: 0, timers: [],
     listDelayTicks,
   };
   app.add = (p) => { app.panes.push({ tab: "tab1", name: null, focused: false, terminal: null, title: "x", ...p }); };
@@ -56,7 +56,7 @@ function loadBoard(app) {
     exec: async () => ({ stdout: "{}", stderr: "", code: 0 }), theme: () => ({}), appHome: () => "/app",
     props: () => ({}), checking: () => false, nextCommand: () => new Promise(() => {}),
     shared: (k) => app.shared[k], setShared: (k, v) => { app.shared[k] = v; return null; },
-    run: app.run, window: () => ({ visible: true }), panes: () => app.panes.map((p) => ({ ...p })),
+    run: app.run, window: () => ({ visible: app.visible !== false }), panes: () => app.panes.map((p) => ({ ...p })),
     focused: () => ({ tab: "tab1" }),
   };
   class View {}
@@ -66,7 +66,7 @@ function loadBoard(app) {
   const Board = new Function("View", "div", "v_flex", "h_flex", ...Object.keys(herdr), body)(
     View, () => ({}), () => ({}), () => ({}), ...Object.values(herdr));
   const board = new Board();
-  const cx = { focus_handle: () => ({ focus() {} }), timer: { every() {}, after() {} }, spawn() {}, notify() {} };
+  const cx = { focus_handle: () => ({ focus() {} }), timer: { every(ms, fn) { app.timers.push([ms, fn]); }, after() {} }, spawn() {}, notify() {} };
   board.init({}, cx);
   return board;
 }
@@ -200,6 +200,42 @@ scenario("the pane list it publishes has no titles or names", {}, ({ app, run })
   const v = app.shared["agent-prism-board.panes"];
   assert.equal(v.count, 3);
   for (const p of v.panes) assert.deepEqual(Object.keys(p).sort(), ["focused", "mod", "pane"]);
+});
+
+scenario("a screen pane is published with its screen label only", {}, ({ app, board, run }) => {
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(40);
+  const v = app.shared["agent-prism-board.panes"];
+  const shown = v.panes.filter((p) => p.screen);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].screen, "host-a/session-1");
+  assert.deepEqual(Object.keys(shown[0]).sort(), ["focused", "mod", "pane", "screen"]);
+  assert.ok(!JSON.stringify(v).includes("由 demo-task"), "the pane name leaked into the published list");
+  board.select({ kind: "agent", task: board.tasks[0] });
+  run(40);
+  assert.equal(app.shared["agent-prism-board.panes"].panes.filter((p) => p.screen).length, 0);
+});
+
+scenario("a screen on the default host is published as its session name", {}, ({ app, board, run }) => {
+  const task = { address: "t7", name: "third-task", screen: "session-2", state: "idle" };
+  board.tasks.push(task);
+  board.screens["session-2"] = { users: ["third-task"] };
+  board.select({ kind: "screen", task });
+  run(40);
+  assert.deepEqual(app.shared["agent-prism-board.panes"].panes.filter((p) => p.screen).map((p) => p.screen), ["session-2"]);
+});
+
+scenario("a hidden window keeps reading only while a screen pane is under the board", {}, ({ app, board, run }) => {
+  const [, every] = app.timers.find(([ms]) => ms === 3000);
+  let reads = 0;
+  board.refresh = () => { reads++; };
+  app.visible = false;
+  every({});
+  assert.equal(reads, 0, "read with a hidden window and only the preview below");
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(40);
+  every({});
+  assert.equal(reads, 1, "did not read with a hidden window and a screen pane below");
 });
 
 // ---- names: every match uses the new names, in both mods

@@ -14,6 +14,7 @@ bin/
   tlog.py        往 task.md 的「## 时间线」末尾插一行
   resume.py      把 router 的 agent 接回到当前终端名下（claude --resume），带 --dry-run
   compact.py     给一个 agent 逐键输入 /compact，等它做完，报告前后的 ctx，带 --dry-run
+  screen-stop.py 停掉一个 bash-screen 会话并确认它不会被看板的窗格重新起来，带 --dry-run
 lib/
   config.zsh       zsh 脚本读配置
   prism_config.py  Python 脚本读配置（同一套规则）
@@ -79,6 +80,7 @@ bin/status.sh
 python3 bin/tlog.py tasks/<name>/task.md "- 2026-01-02 10:00 一行记录"
 bin/resume.py [--dry-run] [--parent <t>] [name ...]
 bin/compact.py <name 或地址> [--dry-run] [--timeout 900]
+bin/screen-stop.py <主机>/<会话> [--forget] [--dry-run] [--wait 60] [--settle 6]
 ```
 
 ### resume.py：接回 / 改挂
@@ -102,6 +104,17 @@ bin/compact.py <name 或地址> [--dry-run] [--timeout 900]
 - 拒绝：终端不存在、不是 Claude Code、正在 `working` 或 `blocked`。
 - 不检查输入框里有没有用户打了一半的草稿；有的话按键会接在草稿后面。
 - 按键后 20 秒内没看到它进入 `working`，照样报告，并提示去看屏幕。
+
+### screen-stop.py：停掉一块屏幕
+
+Herdr 应用里的 bash-screen 窗格每 1.5 秒看一次它的会话，而 bash-screen 看一个停掉的会话时会把它重新启动。所以看板下面还开着这块屏幕的窗格时，直接 `bash-screen stop` 几秒后就被撤销。这个脚本按顺序做：
+
+1. 从带 `screen=<主机>/<会话>` 标签的活终端上去掉这个标签，看板随之去掉屏幕行、换走窗格；
+2. 等看板发布的窗格（共享状态 `agent-prism-board.panes`）里不再有这块屏幕，最多 `--wait` 秒；到时还在就**不停**，报告后退出 1（多半是看板所在窗口隐藏着，显示出来或关掉看板再跑）；
+3. `bash-screen --host <主机> --session <会话> stop [--forget]`；
+4. 等 `--settle` 秒，用 `bash-screen sessions` 复查它没有重新运行；又在运行就报告并退出 1。
+
+只看得到看板自己开的窗格；bash-screen 命令行在终端旁边弹出的窗格或别的 agent 还在用这个会话时，第 4 步会发现它又起来了。
 
 ## 记录的格式
 

@@ -89,6 +89,35 @@ check "compact waits and reports before and after" grep -q 'ctx after: 9% (befor
 state "{\"terminals\": {$(term t5 agent live working)}}"
 if "$root/bin/compact.py" agent 2>/dev/null; then bad "compact refuses working"; else ok "compact refuses working"; fi
 
+# --- screen-stop
+ln -s "$root/tests/fake-bash-screen" "$tmp/path/bash-screen"
+mkdir -p "$tmp/app"
+export FAKE_BS_STATE="$tmp/bs.json" FAKE_BS_LOG="$tmp/bs.log" AGENT_PRISM_APP_HOME="$tmp/app"
+shown() { print -r -- "{\"agent-prism-board.panes\": {\"count\": 3, \"panes\": [{\"pane\": \"p1\", \"mod\": null, \"focused\": true}, {\"pane\": \"p3\", \"mod\": \"$1\", \"focused\": false${2:+, \"screen\": \"$2\"}}]}}" > "$tmp/app/shared.json"; }
+sstate() {
+  state "{\"terminals\": {$(term t5 agent live idle ', "labels": {"router": "1", "screen": "host-x/sess-1"}'), $(term t6 other live idle)}}"
+  print -r -- "{\"sessions\": {\"sess-1\": \"running\", \"keep\": \"running\"}, \"come_back\": ${1:-false}}" > "$FAKE_BS_STATE"; : > "$FAKE_BS_LOG"
+}
+sstate; shown bash-screen host-x/sess-1
+out=$("$root/bin/screen-stop.py" host-x/sess-1 --forget --dry-run)
+check "screen-stop --dry-run names the label and the stop" grep -q 'bash-screen --host host-x --session sess-1 stop --forget' <<<"$out"
+check "screen-stop --dry-run changes nothing" sh -c "! grep -q '^label' '$FAKE_HC_LOG' && ! grep -q stop '$FAKE_BS_LOG'"
+if "$root/bin/screen-stop.py" host-x/sess-1 --wait 1 --settle 0 >"$tmp/out" 2>&1; then bad "screen-stop refuses while the board shows it"; else ok "screen-stop refuses while the board shows it"; fi
+check "screen-stop removed only that terminal's label" sh -c "grep -qx 'label t5 screen=' '$FAKE_HC_LOG' && ! grep -q 'label t6' '$FAKE_HC_LOG'"
+check "screen-stop does not stop a session the board still shows" sh -c "! grep -q stop '$FAKE_BS_LOG' && grep -q 'board still shows host-x/sess-1' '$tmp/out'"
+sstate; shown bash-screen host-x/sess-1
+( sleep 1; shown agent-prism-preview ) &
+out=$("$root/bin/screen-stop.py" host-x/sess-1 --forget --wait 10 --settle 0)
+wait
+check "screen-stop waits for the board, then stops with --forget" sh -c "grep -qx -- '--host host-x --session sess-1 stop --forget' '$FAKE_BS_LOG'"
+check "screen-stop checks it stayed stopped" grep -q 'still stopped after 0s: stopped' <<<"$out"
+check "screen-stop leaves other sessions alone" sh -c "! grep -q keep '$FAKE_BS_LOG' && grep -q '\"keep\": \"running\"' '$FAKE_BS_STATE'"
+sstate true; shown agent-prism-preview
+if out=$("$root/bin/screen-stop.py" host-x/sess-1 --settle 0); then bad "screen-stop reports a session that came back"; else check "screen-stop reports a session that came back" grep -q 'came back' <<<"$out"; fi
+sstate; rm -f "$tmp/app/shared.json"
+if "$root/bin/screen-stop.py" host-x/sess-1 --wait 0 --settle 0 >/dev/null; then ok "screen-stop without a board stops at once"; else bad "screen-stop without a board stops at once"; fi
+unset AGENT_PRISM_APP_HOME
+
 # --- tlog
 printf '# x\n\n## 时间线\n- a\n\n## 结果\n\nr\n' > "$tmp/t.md"
 python3 "$root/bin/tlog.py" "$tmp/t.md" "- b"

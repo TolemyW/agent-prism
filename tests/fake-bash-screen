@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""A stand-in for `bash-screen` in tests. It never reaches a real host.
+
+State: JSON file $FAKE_BS_STATE, {"sessions": {name: "running" | "stopped"}, "come_back": bool}.
+Every call is appended to $FAKE_BS_LOG. Supports: sessions, stop.
+With "come_back", a stop is undone at once, as a bash-screen pane looking at it would do.
+"""
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+with open(os.environ["FAKE_BS_LOG"], "a") as f:
+    f.write(" ".join(args) + "\n")
+db = json.load(open(os.environ["FAKE_BS_STATE"]))
+session = args[args.index("--session") + 1] if "--session" in args else "main"
+if "sessions" in args:
+    for name, state in db["sessions"].items():
+        print("%s  %s" % (name, state))
+elif "stop" in args:
+    db["sessions"][session] = "running" if db.get("come_back") else "stopped"
+    json.dump(db, open(os.environ["FAKE_BS_STATE"], "w"))
+    print("session stopped on fake/%s" % session)
+else:
+    sys.exit("fake-bash-screen: unsupported " + " ".join(args))

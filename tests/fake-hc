@@ -3,7 +3,7 @@
 
 State: JSON file $FAKE_HC_STATE, {"terminals": {address: {...hc get fields..., "screen_text": "..."}}}.
 Every call is appended to $FAKE_HC_LOG, one line each.
-Supports: ls, get, read, send, keys, wait, kill, rm, run.
+Supports: ls, get, read, send, keys, wait, kill, rm, run, label.
 """
 import json
 import os
@@ -78,5 +78,14 @@ elif cmd == "run":
                 "labels": dict(x.split("=", 1) for x in opt("--label"))}
     save()
     print(json.dumps({"address": addr, "name": name}))
+elif cmd == "label":
+    labels = find(args[1]).setdefault("labels", {})
+    for kv in args[2:]:
+        k, v = kv.split("=", 1)
+        if v:
+            labels[k] = v
+        else:
+            labels.pop(k, None)
+    save()
 else:
     sys.exit("fake-hc: unsupported " + cmd)

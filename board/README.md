@@ -56,7 +56,7 @@ board/uninstall.sh          # 关掉看板并删掉插件；bash-screen 自己�
 
 - 点一行：下面显示它。
 - 先点一下看板让它拿到键盘，然后：↑↓ 或 j/k 移动；Enter 或空格在 agent 和它操作的屏幕之间跳；o 操作选中的那一行（agent 行打开应用自带的浮窗，屏幕行放大 bash-screen 窗格）；r 立即刷新（也解除自动切换的停止）。
-- 放大后看板被藏起来，按键到不了看板。还原：点顶上的「Zoomed」，或命令行 `herdr-app do pane.zoom '{"pane":"<bash-screen 窗格 ID>"}'`（`pane.zoom` 是开关，再发一次就还原；窗格 ID 在共享状态 `agent-prism-board.panes` 里），或 `herdr-app do agent-prism-board.operate`（放大时再 o 一次就是还原）。
+- 放大后看板被藏起来，按键到不了看板。还原：点顶上的「Zoomed」，或命令行 `herdr-app do pane.zoom '{"pane":"<bash-screen 窗格 ID>"}'`（`pane.zoom` 是开关，再发一次就还原；窗格 ID 在共享状态 `agent-prism-board.panes` 里）。看板在放大时再收到 o（`operate`）也会还原，但放大后看板被藏起来，应用多半不再把按键和命令送给它（实测放大后 0.3 秒发 `operate` 被回 `unknown command`；当时人是否已切走没能排除）。
 - 焦点：放大时应用把焦点给 bash-screen 窗格（按 o 就是要操作屏幕）。无论从哪条路还原，看板都把焦点还给放大之前有焦点的窗格（从看板按 o 就回看板）。看板每 0.15 秒看一次窗格是否还在放大，所以「Zoomed」标记和 `pane.zoom` 也能发现。还原前人已经把焦点挪到别处，或看板所在标签页没在显示时，不动焦点。
 
 同样的操作可以从命令行发。**只送到正在显示的看板**：看板所在的标签页没在显示时，应用会回 `unknown command`，什么也不做。

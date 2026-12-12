@@ -32,6 +32,8 @@ const OPENING_MS = 5000;
 const SETTLE_MS = 150;
 // How long a split may take to show its pane, and how many splits a minute at most.
 const PENDING_MS = 3000;
+// After o zooms the screen pane: how long the app may take to list the zoom.
+const ZOOM_SEEN_MS = 800;
 const SPLITS_MS = 60000;
 const SPLITS_MOST = 8;
 // How long to wait for the board's new height after a switch.
@@ -219,7 +221,8 @@ export default class Board extends View {
       want, own: own.pane, old: cur?.pane ?? null, at: now, height, reopen,
       before: new Set(panes().map((p) => p.pane)),
       // The app focuses a new pane; finish() gives focus back to the pane that had it.
-      refocus: panes().find((p) => p.focused)?.pane ?? null,
+      // Focus a zoom made by o put on the pane being replaced goes back to where it was before.
+      refocus: this.zoomBack(panes().find((p) => p.focused)?.pane ?? null, cur?.pane),
     };
     run("pane.split", { direction: "down", pane: (cur ?? own).pane, mod: want.mod, ...(want.props ? { props: want.props } : {}) });
     this.finish();
@@ -407,6 +410,15 @@ export default class Board extends View {
     run("pane.zoom", { pane: pane.pane });
   }
 
+  // The pane to give focus back to after a switch that replaces `old`: `focus`, unless
+  // that is the screen pane a zoom made by o focused; then the pane before the zoom.
+  zoomBack(focus, old) {
+    const z = this.zoom;
+    if (!z || !old || z.screen !== old || focus !== old) return focus;
+    this.zoom = null;
+    return z.back && panes().some((p) => p.pane === z.back) ? z.back : focus;
+  }
+
   // Called every SETTLE_MS while a zoom made by o is on: once the screen pane is no
   // longer zoomed, focus goes back to the pane that had it before. Only when the focus
   // is still on the screen pane (the person has not moved it) and the board's tab is shown.
@@ -416,10 +428,9 @@ export default class Board extends View {
     const screen = now.find((p) => p.pane === z.screen);
     if (!screen) { this.zoom = null; return; }
     if (screen.zoomed) { z.seen = true; return; }
-    if (!z.seen) {
-      if (Date.now() - z.at > PENDING_MS) this.zoom = null; // the zoom never came
-      return;
-    }
+    // The app lists the zoom a moment late, and a short zoom can end before it is
+    // ever listed: past ZOOM_SEEN_MS, not zoomed counts as ended either way.
+    if (!z.seen && Date.now() - z.at < ZOOM_SEEN_MS) return;
     this.zoom = null;
     const own = this.ownPane();
     if (!z.back || z.back === z.screen || !own || this.tabHidden(own)) return;

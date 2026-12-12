@@ -321,6 +321,29 @@ scenario("zoom: from the board, focus goes back to the board", {}, ({ app, board
   assert.equal(app.focused(), "pboard");
 });
 
+scenario("zoom: a zoom that ends before the board sees it still gives focus back", {}, ({ app, board, run }) => {
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(40);
+  const screen = app.below()[0].pane;
+  board.operateSelected();
+  app.run("pane.zoom", { pane: screen }); // ended at once: no tick saw it zoomed
+  assert.equal(app.focused(), screen);
+  run(10);
+  assert.equal(app.focused(), "pterm");
+});
+
+scenario("zoom: the screen row going right after a zoom gives focus to the pane before it", {}, ({ app, board, run }) => {
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(40);
+  const screen = app.below()[0].pane;
+  board.operateSelected();
+  app.run("pane.zoom", { pane: screen });
+  board.select({ kind: "agent", task: board.tasks[0] }); // its label went
+  run(40);
+  assert.deepEqual(app.below().map((p) => p.mod), [PREVIEW]);
+  assert.equal(app.focused(), "pterm", "the new preview took the focus the zoom had put on the screen pane");
+});
+
 scenario("zoom: focus moved by the person, or the tab hidden, is left alone", {}, ({ app, board, run }) => {
   let screen = zoomOn(app, board, run);
   app.run("pane.zoom", { pane: screen });

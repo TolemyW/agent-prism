@@ -29,6 +29,13 @@ function makeApp({ listDelayTicks = 2 } = {}) {
       app.panes = app.panes.filter((p) => p.pane !== args.pane);
     } else if (name === "pane.focus") {
       for (const p of app.panes) p.focused = p.pane === args.pane;
+    } else if (name === "pane.zoom") {
+      // A toggle; as in the app, zooming a pane focuses it, and ending the zoom leaves focus there.
+      const p = app.panes.find((x) => x.pane === args.pane);
+      if (p) {
+        p.zoomed = !p.zoomed;
+        if (p.zoomed) for (const x of app.panes) x.focused = x === p;
+      }
     } else if (name === "pane.rename") {
       const p = app.panes.find((x) => x.pane === args.pane);
       if (p) p.name = args.name;
@@ -273,6 +280,60 @@ scenario("hidden tab: a preview stays until the tab is shown, then switches", {}
   assert.equal(app.splits(), 1);
   assert.deepEqual(app.below().map((p) => p.mod), ["bash-screen"]);
   assert.equal(app.focused(), "pterm");
+});
+
+// o on a screen row zooms its bash-screen pane; when the zoom ends, focus goes back.
+const zoomOn = (app, board, run) => {
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(40);
+  const screen = app.below()[0].pane;
+  board.operateSelected();
+  run(2);
+  assert.ok(app.panes.find((p) => p.pane === screen).zoomed, "not zoomed");
+  assert.equal(app.focused(), screen, "the zoomed pane should have focus while zoomed");
+  return screen;
+};
+
+scenario("zoom: o again ends it and gives focus back", {}, ({ app, board, run }) => {
+  const screen = zoomOn(app, board, run);
+  board.operateSelected();
+  run(3);
+  assert.ok(!app.panes.find((p) => p.pane === screen).zoomed, "o again did not end the zoom");
+  assert.equal(app.focused(), "pterm");
+});
+
+scenario("zoom: ended by the app (the Zoomed mark, pane.zoom), focus still goes back", {}, ({ app, board, run }) => {
+  const screen = zoomOn(app, board, run);
+  app.run("pane.zoom", { pane: screen });
+  run(3);
+  assert.equal(app.focused(), "pterm");
+});
+
+scenario("zoom: from the board, focus goes back to the board", {}, ({ app, board, run }) => {
+  board.select({ kind: "screen", task: board.tasks[0] });
+  run(40);
+  app.run("pane.focus", { pane: "pboard" });
+  const screen = app.below()[0].pane;
+  board.operateSelected();
+  run(2);
+  app.run("pane.zoom", { pane: screen });
+  run(3);
+  assert.equal(app.focused(), "pboard");
+});
+
+scenario("zoom: focus moved by the person, or the tab hidden, is left alone", {}, ({ app, board, run }) => {
+  let screen = zoomOn(app, board, run);
+  app.run("pane.zoom", { pane: screen });
+  app.run("pane.focus", { pane: "pboard" });
+  run(3);
+  assert.equal(app.focused(), "pboard");
+  app.run("pane.focus", { pane: "pterm" });
+  screen = zoomOn(app, board, run);
+  app.run("pane.zoom", { pane: screen });
+  app.shownTab = "tab2";
+  const before = app.calls.length;
+  run(3);
+  assert.ok(!app.calls.slice(before).some(([n]) => n === "pane.focus"), "focused a pane in a hidden tab");
 });
 
 // ---- names: every match uses the new names, in both mods

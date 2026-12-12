@@ -78,6 +78,7 @@ export default class Board extends View {
     this.settling = null; // { key, since } of a selection waiting to be put there
     this.pending = null; // a split asked for, until the new pane shows up
     this.reopen = null; // { height }: a pane under the board closed in a hidden tab, to put back once shown
+    this.zoom = null; // { back, screen, seen, at }: a zoom made by o, until it ends and focus goes back
     this.splits = []; // when the last splits were asked for
     this.stopped = null; // why switching stopped, after too many splits
     this.size = null; // of the board's pane
@@ -155,6 +156,7 @@ export default class Board extends View {
     if (checking()) return;
     this.publishPanes();
     if (this.restore) this.fixHeight();
+    if (this.zoom) this.watchZoom();
     if (this.pending) { this.finish(); return; }
     const key = this.wantedBelow().key;
     if (key === this.placed) { this.settling = null; return; }
@@ -396,7 +398,33 @@ export default class Board extends View {
     if (sel.kind !== "screen" || !sel.screen) { this.operate(sel.address); return; }
     if (this.wantedBelow().key !== this.placed) this.placeBelow(true);
     const pane = this.belowPanes().find((p) => p.mod === "bash-screen");
-    if (pane) run("pane.zoom", { pane: pane.pane });
+    if (!pane) return;
+    // o again while it fills the tab: back to how it was (watchZoom() gives focus back).
+    if (pane.zoomed) { run("pane.zoom", { pane: pane.pane }); return; }
+    // The app focuses the zoomed pane, which is the point of o. Remember where focus was,
+    // to give it back when the zoom ends, whichever way (o, the app's "Zoomed" mark, pane.zoom).
+    this.zoom = { back: panes().find((p) => p.focused)?.pane ?? null, screen: pane.pane, seen: false, at: Date.now() };
+    run("pane.zoom", { pane: pane.pane });
+  }
+
+  // Called every SETTLE_MS while a zoom made by o is on: once the screen pane is no
+  // longer zoomed, focus goes back to the pane that had it before. Only when the focus
+  // is still on the screen pane (the person has not moved it) and the board's tab is shown.
+  watchZoom() {
+    const z = this.zoom;
+    const now = panes();
+    const screen = now.find((p) => p.pane === z.screen);
+    if (!screen) { this.zoom = null; return; }
+    if (screen.zoomed) { z.seen = true; return; }
+    if (!z.seen) {
+      if (Date.now() - z.at > PENDING_MS) this.zoom = null; // the zoom never came
+      return;
+    }
+    this.zoom = null;
+    const own = this.ownPane();
+    if (!z.back || z.back === z.screen || !own || this.tabHidden(own)) return;
+    if (!screen.focused || !now.some((p) => p.pane === z.back)) return;
+    run("pane.focus", { pane: z.back });
   }
 
   // Between an agent and the screen it drives.

@@ -56,7 +56,7 @@ If there is no pane below, the board's title bar shows `Open preview`. Selecting
 
 ## What the rows say
 
-An agent row has two lines. The first has its state, name, terminal, thread, turn, time and context use. The second says what it is doing now or, when it is not running, its latest result: the result column of `TASKS.md` up to `Earlier:`.
+An agent row has two lines. The first has its state, name, terminal, thread, turn, time and context use. The second says what it is doing now or, when it is not running, its latest result: the result in `TASKS.md`.
 
 | State | When |
 |---|---|

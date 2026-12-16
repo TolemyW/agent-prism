@@ -1,4 +1,4 @@
-"""Settings. The zsh tools ask this file too (lib/config.zsh), so the rules are here only.
+"""Settings. The rules are in this file only.
 
 Each value comes from the environment first, then the config file, then a default.
 Config file: $AGENT_PRISM_CONFIG, else ${XDG_CONFIG_HOME:-~/.config}/agent-prism/config,
@@ -6,7 +6,6 @@ lines of KEY=value (no spaces around =, # starts a comment line).
 """
 import os
 import shlex
-import sys
 
 KEYS = ("AGENT_PRISM_RECORDS", "AGENT_PRISM_RUNTIME", "AGENT_PRISM_PROXY", "AGENT_PRISM_BOARD_HIDE")
 DEFAULT_RUNTIME = "herdr-core"
@@ -72,13 +71,3 @@ def source(key):
     if os.environ.get(key) or (empty_counts and key in os.environ):
         return "environment"
     return "config file" if file_values().get(key) else "default"
-
-
-if __name__ == "__main__":  # prism_config.py records
-    path = records()
-    if not path:
-        sys.exit("agent-prism: no records directory. Set AGENT_PRISM_RECORDS, add it to %s, "
-                 "or run from a directory with TASKS.md." % config_path())
-    if not os.path.isdir(path):
-        sys.exit("agent-prism: records directory not found: " + path)
-    print(path)

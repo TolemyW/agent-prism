@@ -44,7 +44,7 @@ memory stays on what you want rather than on test output.
 - **No black boxes.** Every agent is a full Claude Code or Codex session in its
   own terminal. Open it, watch it, type into it, take over.
 - **It remembers.** Goals, every instruction, your own words and the results are
-  kept in plain Markdown files that you can read, search and put under Git.
+  kept in plain text files that you can read, search and put under Git.
 - **It survives a restart.** One command brings your Claude Code agents back with
   their conversations.
 - **It is small.** A handful of scripts, with no packages to install and no
@@ -58,7 +58,7 @@ a session of its own, which you can open, steer, and pick up again tomorrow.
 
 You need [Claude Code](https://code.claude.com/docs),
 [Herdr Core](https://herdr.dev/core/), which keeps the agents' terminals alive,
-zsh, and Python 3.9 or later.
+and Python 3.9 or later.
 
 ```sh
 git clone https://github.com/TolemyW/agent-prism.git ~/src/agent-prism
@@ -71,6 +71,9 @@ how to fix what doesn't. After that, just talk to it:
 
 > My projects are in ~/work. Add them to section 4 of CLAUDE.md, then find out why
 > the tests in web-app are so slow.
+
+The router runs an installed copy of the tools. To upgrade it, run `git pull` in
+the checkout and the second line again.
 
 If your network needs a proxy, add `--proxy http://<host>:<port>` to the second
 line.

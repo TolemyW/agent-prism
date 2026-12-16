@@ -1,14 +1,6 @@
 # <name>
 
-- thread: <slug>
-- project: `<project directory>`
-- agent: claude · hc `<address>`
-- created: <YYYY-MM-DD HH:MM>
-- status: running
-
-## Goal
-
-(One or two sentences: what the user wants, and how to tell it is done.)
+Facts: `task.json`, changed with `bin/task.py`.
 
 ## Timeline
 

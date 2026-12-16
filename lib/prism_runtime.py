@@ -1,8 +1,7 @@
 """The runtime: what keeps the agents' terminals alive, and how the tools talk to it.
 
 Every tool in bin/ reaches terminals through this file only, so a runtime's commands and
-field names appear nowhere else. The Python tools call `load()`; the zsh tools run this
-file (see `main` at the end), so there is one implementation for both.
+field names appear nowhere else.
 
 `Runtime` lists the operations, which are the ones the tools use today and no more.
 A runtime is a subclass that implements them and is listed in RUNTIMES. It may leave some
@@ -25,13 +24,13 @@ A terminal is described by a dict with these keys; None when the runtime cannot 
   lost        True when it ended because the runtime restarted, not on purpose
   session     the Claude Code session ID, for `claude --resume`
 """
-import argparse
 import json
 import os
 import re
 import socket
 import subprocess
 import sys
+import time
 
 import prism_config
 
@@ -41,6 +40,7 @@ TOOL_NEEDS = {
     "send.sh": ("get", "send"),
     "status.sh": ("find",),
     "resume.py": ("find", "get", "launch", "kill", "remove", "parent", "session"),
+    "task.py archive": ("find", "get", "kill", "remove"),
     "compact.py": ("get", "read", "keys", "wait"),
     "screen-stop.py": ("find", "set_label"),
     "board": ("herdr-app",),
@@ -310,43 +310,45 @@ def launch_agent(rt, name, cwd, argv, labels, parent=None):
     return rt.launch(name, cwd, argv, {"router": "1", "task": name, **labels}, env, parent)
 
 
-def main(args):
-    """The zsh tools' way in.
+def by_task(rt):
+    """task name -> the newest terminal the router started for it, a live one first, ended ones too."""
+    newest = {}
+    for t in rt.find({"router": "1"}, ended=True):
+        if "/" in t["address"]:  # on another machine
+            continue
+        name = t["labels"].get("task") or t["name"]
+        if name and (name not in newest or (t["live"], t["created_ms"]) > (newest[name]["live"], newest[name]["created_ms"])):
+            newest[name] = t
+    return newest
 
-      need <tool>                 print the runtime's short name, or fail when it lacks something
-      state <terminal>            print its agent's state; exit 1 when no live terminal has that name
-      send <terminal> <text>      print the runtime's reply
-      launch [--dry-run] --name <n> --cwd <dir> --thread <slug> -- <program> [args]
-                                  print the reply, JSON with `address`; dry: the command line
-    Exit 1: no such terminal. Exit 3: the runtime cannot do it, or failed.
-    """
-    op, rest = args[0], args[1:]
-    rt = load()
-    if op == "need":
-        print(rt.need(rest[0]).short)
-    elif op == "state":
-        t = rt.get(rest[0])
+
+def end(rt, address, seconds=15):
+    """End a terminal's program, wait until it is gone, and forget the terminal."""
+    rt.kill(address)
+    deadline = time.time() + seconds
+    while True:
+        t = rt.get(address)
         if not t or not t["live"]:
-            return 1
-        print(t["state"] or "")
-    elif op == "send":
-        sys.stdout.write(rt.send(rest[0], rest[1]))
-    elif op == "launch":
-        split = rest.index("--")
-        ap = argparse.ArgumentParser()
-        ap.add_argument("--dry-run", action="store_true")
-        for option in ("--name", "--cwd", "--thread"):
-            ap.add_argument(option, required=True)
-        a = ap.parse_args(rest[:split])
+            break
+        if time.time() > deadline:
+            raise Problem("%s is still live after ending it" % address)
+        time.sleep(0.5)
+    forget(rt, address)
 
-        def act():
-            return launch_agent(rt, a.name, a.cwd, rest[split + 1:], {"thread": a.thread})
-        if a.dry_run:
-            print("\n".join(rt.would_run(act)))
-        else:
-            print(json.dumps(act(), ensure_ascii=False, separators=(",", ":")))
-    else:
-        raise SystemExit("prism_runtime: unknown operation " + op)
+
+def forget(rt, address):
+    """Remove an ended terminal; a leftover entry is no reason to stop."""
+    try:
+        rt.remove(address)
+    except Problem as e:
+        print("  note: %s stays listed: %s" % (address, e), file=sys.stderr)
+
+
+def main(args):
+    """For shell scripts: `need <tool>` fails, and says what is missing, when the runtime cannot serve it."""
+    if len(args) != 2 or args[0] != "need":
+        raise SystemExit("usage: prism_runtime.py need <tool>")
+    print(load().need(args[1]).short)
     return 0
 
 

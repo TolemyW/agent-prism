@@ -12,19 +12,19 @@ The names are easy to mix up. `herdr` is a different program, a [terminal multip
 
 ## The interface
 
-The tools in `bin/` reach terminals only through `lib/prism_runtime.py`. The commands and field names of `hc` appear only in its `HerdrCore` class. The Python tools import the module. The zsh tools run the same file, which has the subcommands `need`, `state`, `send` and `launch`, so there is one implementation for both.
+The tools in `bin/` reach terminals only through `lib/prism_runtime.py`. The commands and field names of `hc` appear only in its `HerdrCore` class.
 
 | Operation | Used by | With `hc` | Would others have it? |
 |---|---|---|---|
 | `launch`: name, directory, labels, environment, parent; keeps running when the parent ends | dispatch, resume | `hc run --bg --json --outlive-parent`; it has no option for the environment, so `env K=V` goes in front | Starting and naming, yes; labels and parents, not always |
-| `find`: by labels, with ended terminals on request | status, resume, screen-stop | `hc ls [--all] --label`, then `hc get` for each | Listing, yes; remembering ended terminals is particular to Herdr Core |
+| `find`: by labels, with ended terminals on request | status, task, resume, screen-stop | `hc ls [--all] --label`, then `hc get` for each | Listing, yes; remembering ended terminals is particular to Herdr Core |
 | `get`: state, labels, directory, parent, why it ended, session ID | dispatch, send, resume, compact | `hc get` | Whether it exists, yes; the agent's state needs a runtime that knows agents |
 | `read`: the text on the screen | compact | `hc read` | Yes |
 | `send`: paste and submit | send | `hc send`, which waits for a person's unfinished draft | Yes, except for waiting on a draft |
 | `keys`: press keys | compact | `hc keys` | Yes |
 | `wait`: until the agent stops working | compact | `hc wait --timeout` | Needs a runtime that knows agents |
 | `set_label`: an empty value removes it | screen-stop | `hc label` | Not always |
-| `kill`, `remove`: end it, forget it | resume | `hc kill`, `hc rm` | Ending, yes; there are two steps because Herdr Core remembers ended terminals |
+| `kill`, `remove`: end it, forget it | task archive, resume | `hc kill`, `hc rm` | Ending, yes; there are two steps because Herdr Core remembers ended terminals |
 | `check`: a read-only self-test | doctor | `hc --version`, then whether its socket answers | Each runtime has its own |
 | `self_address`: the terminal this runs in | resume, doctor | `HC_TERMINAL_ID` | Yes, under another name |
 
@@ -33,10 +33,12 @@ Three more needs are properties rather than operations (`FEATURES`):
 | Property | Needed by | Meaning |
 |---|---|---|
 | `parent` | resume | A terminal's parent can be chosen when it is launched |
-| `session` | resume | The Claude Code session ID is known, also after the terminal ended. `hc` keeps it in the label `claude.session` |
+| `session` | resume | The current Claude Code session ID is known. `hc` keeps it in the label `claude.session`. The records have it too, but `/clear` starts a new one |
 | `herdr-app` | the board | The terminals can be shown in the Herdr app |
 
 **Completion notes are not an operation.** When an agent finishes a turn, gets stuck or exits, Herdr Core types an `<hc …>` line into the parent's terminal, and that is what wakes the router. No tool calls it, so it is not in the interface. With a runtime that lacks it, the router would have to wait for its agents itself.
+
+**The kind of agent is not the runtime's business.** How Claude Code starts and resumes, where its session files are and what they contain is in `lib/prism_agents.py` only.
 
 ## When something is missing
 
@@ -73,7 +75,7 @@ This is based only on the public documentation of 0.9.5, read on 2026-12-16 (CLI
 | State | `idle`, `working`, `blocked`, `done`, `unknown` | Yes; the documentation warns that a new kind of dialog may be taken for `idle` |
 | Read, send, keys, wait | `agent read`, `agent prompt` (refused when `blocked`), `agent send-keys`, `agent wait` | Yes; waiting for a person's draft: not found |
 | End | `pane close` | Yes |
-| Ended terminals, and why they ended | Not found | Missing; `resume.py` uses it to decide what to bring back |
+| Ended terminals, and why they ended | Not found | Missing; the records say what to bring back, but not that a terminal was ended on purpose |
 | Coming back after a restart | With its Claude Code integration, it runs `claude --resume` by itself | Yes, built in; `resume.py` is not needed |
 | Parents | Not found | Missing |
 | Session ID | `agent_session` in `pane get`, with the integration installed | Yes |

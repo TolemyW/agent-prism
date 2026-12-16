@@ -64,3 +64,7 @@ cd ~/my-router && hc run claude
 - [运行时](docs/runtimes.md)（英文）：agent-prism 怎么和 Herdr Core 配合，以及怎么支持别的程序
 
 agent-prism 还很年轻：在 macOS 上天天在用，Linux 上还没测过。欢迎用中文或英文报告问题、提想法、发 pull request；怎么跑测试见[开发](docs/guide.zh-CN.md#开发)。
+
+## 许可证
+
+[Apache-2.0](LICENSE)

@@ -91,3 +91,7 @@ agent, with the ones that need you on top. Select one to see its terminal live.
 agent-prism is young. It is used daily on macOS, and has not been tested on Linux
 yet. Bug reports, ideas and pull requests are welcome, in English or Chinese; see
 [Development](docs/guide.md#development) for the tests.
+
+## License
+
+[Apache-2.0](LICENSE)

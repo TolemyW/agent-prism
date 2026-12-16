@@ -32,7 +32,7 @@ out=$(AGENT_PRISM_PROXY= "$root/bin/dispatch.sh" alpha "$tmp/project" "$tmp/p.tx
 check "dispatch without a proxy sets only the task name" grep -q -- '--label thread=demo env BASH_SCREEN_AGENT=alpha claude <prompt' <<<"$out"
 "$root/bin/dispatch.sh" alpha "$tmp/project" "$tmp/p.txt" --thread demo >/dev/null
 check "dispatch saves prompt-01.md" cmp -s "$tmp/p.txt" "$tmp/records/tasks/alpha/prompt-01.md"
-check "dispatch logs the start in task.md" grep -q '启动（prompt-01.md），hc t91' "$tmp/records/tasks/alpha/task.md"
+check "dispatch logs the start in task.md" grep -q 'started (prompt-01.md), hc t91' "$tmp/records/tasks/alpha/task.md"
 check "dispatch adds a TASKS.md row" grep -q '| demo | alpha |.*| t91 | running |' "$tmp/records/TASKS.md"
 if "$root/bin/dispatch.sh" alpha "$tmp/project" "$tmp/p.txt" --thread demo >/dev/null 2>&1; then bad "dispatch refuses a live name"; else ok "dispatch refuses a live name"; fi
 
@@ -49,7 +49,7 @@ if "$root/bin/send.sh" ghost "$tmp/m.txt" 2>/dev/null; then bad "send refuses a 
 if "$root/bin/send.sh" nobody "$tmp/m.txt" 2>/dev/null; then bad "send refuses a missing record"; else ok "send refuses a missing record"; fi
 state "{\"terminals\": {$(term t91 alpha live idle)}}"
 "$root/bin/send.sh" alpha "$tmp/m.txt" >/dev/null
-check "send saves prompt-02.md and logs it" grep -q '追加指令（prompt-02.md）' "$tmp/records/tasks/alpha/task.md"
+check "send saves prompt-02.md and logs it" grep -q 'follow-up sent (prompt-02.md)' "$tmp/records/tasks/alpha/task.md"
 check "send calls hc send" grep -q '^send alpha next step' "$FAKE_HC_LOG"
 
 # --- resume
@@ -73,10 +73,13 @@ check "resume --dry-run calls nothing that changes state" sh -c "! grep -qE '^(k
 HC_TERMINAL_ID=t0 "$root/bin/resume.py" old-run dup >/dev/null
 check "resume: live one killed and removed before the new run" sh -c "grep -n -E '^(kill t6|rm t6|run .*--name dup)' '$FAKE_HC_LOG' | cut -d: -f1 | tr '\n' ' ' | grep -qE '^[0-9]+ [0-9]+ [0-9]+ $' && grep -q '^kill t6' '$FAKE_HC_LOG'"
 check "resume: finished one started first, removed after" sh -c "awk '/^run .*--name old-run/{r=NR} /^rm t2/{m=NR} END{exit !(r && m > r)}' '$FAKE_HC_LOG'"
-print "| 启动 | thread | name | 项目 | hc | 状态 | 结果 |\n|---|---|---|---|---|---|---|\n| x | demo | gone | p | t2 | closed | |" >> "$tmp/records/TASKS.md"
 state "{\"terminals\": {$(term t2 gone finished '' ', "reason": "stopped_by_restart"')}}"
-out=$(HC_TERMINAL_ID=t0 "$root/bin/resume.py" --dry-run)
-check "resume skips a task closed in TASKS.md" grep -q '^skip   gone .*closed in TASKS.md' <<<"$out"
+for column in status 状态; do  # 状态: records from before the project turned to English
+  mkdir -p "$tmp/closed-$column"
+  print "| started | thread | name | project | terminal | $column | result |\n|---|---|---|---|---|---|---|\n| x | demo | gone | p | t2 | closed | |" > "$tmp/closed-$column/TASKS.md"
+  out=$(AGENT_PRISM_RECORDS="$tmp/closed-$column" HC_TERMINAL_ID=t0 "$root/bin/resume.py" --dry-run)
+  check "resume skips a task closed in TASKS.md ($column)" grep -q '^skip   gone .*closed in TASKS.md' <<<"$out"
+done
 
 # --- compact
 state "{\"terminals\": {$(term t5 agent live idle ', "screen_text": "x\n ctx:52% ", "on_keys": {"status": {"app": "claude-code", "state": "working"}}, "on_wait": {"status": {"app": "claude-code", "state": "idle"}, "screen_text": "y\n ctx:9% "}')}}"
@@ -121,9 +124,19 @@ if "$root/bin/screen-stop.py" host-x/sess-1 --wait 0 --settle 0 >/dev/null; then
 unset AGENT_PRISM_APP_HOME
 
 # --- tlog
-printf '# x\n\n## 时间线\n- a\n\n## 结果\n\nr\n' > "$tmp/t.md"
-python3 "$root/bin/tlog.py" "$tmp/t.md" "- b"
-check "tlog inserts at the end of 时间线" cmp -s "$tmp/t.md" =(printf '# x\n\n## 时间线\n- a\n- b\n\n## 结果\n\nr\n')
+for heading in Timeline 时间线; do
+  printf '# x\n\n## %s\n- a\n\n## Result\n\nr\n' $heading > "$tmp/t.md"
+  python3 "$root/bin/tlog.py" "$tmp/t.md" "- b"
+  check "tlog inserts at the end of $heading" cmp -s "$tmp/t.md" =(printf '# x\n\n## %s\n- a\n- b\n\n## Result\n\nr\n' $heading)
+done
+
+# --- board-data: the task table, in English and in older records
+state "{\"terminals\": {$(term t5 alpha live idle)}}"
+for heading earlier in "## Tasks" "Earlier:" "## 任务" "此前："; do
+  mkdir -p "$tmp/board-rec"
+  print "$heading\n\n| a | b | name | d | e | f | g |\n|---|---|---|---|---|---|---|\n| x | demo | alpha | p | t5 | waiting-user | newest. $earlier older |" > "$tmp/board-rec/TASKS.md"
+  check "board-data reads the result under '$heading'" sh -c "python3 '$root/board/bin/board-data.py' '$tmp/board-rec' | grep -q '\"state\": \"waiting\".*\"result\": \"newest\"'"
+done
 
 # --- runtime: choosing it, and one that cannot do everything
 state "{\"terminals\": {$(term t5 agent live idle)}}"

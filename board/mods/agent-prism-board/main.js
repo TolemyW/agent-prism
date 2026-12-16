@@ -39,7 +39,7 @@ const SPLITS_MOST = 8;
 // How long to wait for the board's new height after a switch.
 const RESTORE_MS = 1500;
 // bash-screen panes the board put under itself are named this way; others are not touched.
-const SCREEN_NAME = "屏幕 ";
+const SCREEN_NAME = "Screen ";
 
 // The screen label (<host>/<session>, or <session> on the default host) a
 // bash-screen pane the board named shows; null for any other pane.
@@ -52,13 +52,13 @@ function screenOf(p) {
 
 // Order and look of each state; the first three need the person.
 const STATES = {
-  blocked: { rank: 0, label: "卡审批", color: (t) => t.blocked, needs: true },
-  waiting: { rank: 1, label: "等用户", color: (t) => t.ansi3 ?? t.blocked, needs: true },
-  failed: { rank: 1, label: "失败", color: (t) => t.blocked, needs: true },
-  unread: { rank: 2, label: "待读结果", color: (t) => t.accent, needs: false },
-  running: { rank: 3, label: "在跑", color: (t) => t.working, needs: false },
-  done: { rank: 4, label: "做完", color: (t) => t.done, needs: false },
-  ended: { rank: 5, label: "已结束", color: (t) => t.dim, needs: false },
+  blocked: { rank: 0, label: "blocked", color: (t) => t.blocked, needs: true },
+  waiting: { rank: 1, label: "waiting", color: (t) => t.ansi3 ?? t.blocked, needs: true },
+  failed: { rank: 1, label: "failed", color: (t) => t.blocked, needs: true },
+  unread: { rank: 2, label: "unread", color: (t) => t.accent, needs: false },
+  running: { rank: 3, label: "running", color: (t) => t.working, needs: false },
+  done: { rank: 4, label: "done", color: (t) => t.done, needs: false },
+  ended: { rank: 5, label: "ended", color: (t) => t.dim, needs: false },
 };
 
 // The two kinds of thing the preview can show, each with its own colour; the
@@ -147,8 +147,8 @@ export default class Board extends View {
     const session = slash > 0 ? label.slice(slash + 1) : label;
     const users = sel.users?.length ? sel.users : [sel.name];
     const head = `${SCREEN_NAME}${host || "default host"} · ${session} · `;
-    const name = head + (users.length > 1 ? `由 ${users.join("、")} 共用` : `由 ${users[0]} 操作`)
-      + "（看板上按 Enter 回到 agent）";
+    const name = head + `${users.length > 1 ? "shared by" : "driven by"} ${users.join(", ")}`
+      + " (Enter on the board: back to the agent)";
     return { mod: "bash-screen", props: host ? { host, session } : { session }, head, name, key: name };
   }
 
@@ -182,7 +182,7 @@ export default class Board extends View {
     // More than one or two of its own panes under the board means something went wrong:
     // stop switching instead of adding to them.
     if (extra.length > 1) {
-      this.stopped = "看板下面的窗格异常增多，已停止自动切换；按 r 重试";
+      this.stopped = "too many panes under the board; switching stopped, press r to retry";
       return;
     }
     if (cur && cur.mod === want.mod && (want.mod === PREVIEW || String(cur.name ?? "").startsWith(want.head))) {
@@ -210,7 +210,7 @@ export default class Board extends View {
     const now = Date.now();
     this.splits = this.splits.filter((at) => now - at < SPLITS_MS);
     if (this.splits.length >= SPLITS_MOST) {
-      this.stopped = "看板换窗格太频繁，已停止自动切换；按 r 重试";
+      this.stopped = "switched too often; switching stopped, press r to retry";
       return;
     }
     this.splits.push(now);
@@ -472,7 +472,7 @@ export default class Board extends View {
     const s = STATES[task.state] ?? STATES.ended;
     const color = s.color(t);
     const age = task.since_ms ? fmt(Date.now() - task.since_ms) : "";
-    const time = task.state === "running" ? `本轮 ${age}` : age ? `${age} 前` : "";
+    const time = task.state === "running" ? `for ${age}` : age ? `${age} ago` : "";
     const second = task.state === "running" || task.state === "blocked"
       ? (task.doing || task.result || "")
       : (task.result || task.doing || "");
@@ -488,7 +488,7 @@ export default class Board extends View {
       .child(h_flex().gap(8).items_center().text_size(12)
         .child(pill)
         .child(div().flex_none().text_color(t.foreground).when(s.needs, (el) => el.font_semibold()).child(task.name))
-        .child(div().flex_none().text_color(t.dim).child(`agent · 终端 ${task.address}`))
+        .child(div().flex_none().text_color(t.dim).child(`agent · terminal ${task.address}`))
         .child(div().id(`operate-${task.address}`).flex_none().px(6).rounded(4).text_size(11)
           .border(1).border_color(kindColor("agent", t)).text_color(kindColor("agent", t))
           .hover((st) => st.bg(t.raised))
@@ -498,9 +498,9 @@ export default class Board extends View {
             this.operate(task.address);
             cx.notify();
           })
-          .child("操作 ↗"))
-        .child(div().flex_1().truncate().text_color(t.dim).child(task.thread ? `线程 ${task.thread}` : ""))
-        .child(div().flex_none().text_color(t.dim).child(task.turn != null ? `第${task.turn}轮` : ""))
+          .child("operate ↗"))
+        .child(div().flex_1().truncate().text_color(t.dim).child(task.thread ? `thread ${task.thread}` : ""))
+        .child(div().flex_none().text_color(t.dim).child(task.turn != null ? `turn ${task.turn}` : ""))
         .child(div().flex_none().w(72).text_color(task.state === "running" ? t.working : t.dim).child(time))
         .child(div().flex_none().w(40).text_color(ctxColor(task.ctx, t)).child(task.ctx != null ? `${task.ctx}%` : "")))
       .child(div().pl(INDENT).text_size(12).truncate()
@@ -513,21 +513,21 @@ export default class Board extends View {
     const session = info.session ?? task.screen.split("/").slice(1).join("/");
     const others = (info.users ?? []).filter((n) => n !== task.name);
     let last;
-    if (info.busy) last = `正在操作：${info.busy}`;
-    else if (info.last) last = `最近：${info.last.who ?? "?"} ${info.last.what ?? ""} · ${ago(info.last.ago)}前`;
-    else if (info.error) last = "读不到操作记录";
-    else if (info.running === false) last = "会话没在运行";
-    else last = "1 小时内没人操作";
+    if (info.busy) last = `now: ${info.busy}`;
+    else if (info.last) last = `last: ${info.last.who ?? "?"} ${info.last.what ?? ""} · ${ago(info.last.ago)} ago`;
+    else if (info.error) last = "cannot read the action log";
+    else if (info.running === false) last = "the session is not running";
+    else last = "no action in the last hour";
     const color = kindColor("screen", t);
     return this.frame(h_flex().h(SCREEN_ROW).items_center().gap(8).text_size(12), `screen-${task.address}`, "screen",
       selected, t, () => this.select({ kind: "screen", task }))
       .child(div().flex_none().w(INDENT - 8).text_color(t.dim).flex().justify_end().child("└"))
       .child(div().flex_none().px(4).rounded(4).text_size(11).border(1).border_color(color).text_color(color)
-        .child("屏幕"))
+        .child("screen"))
       .child(div().flex_none().text_color(t.foreground).child(`${host} · ${session}`))
-      .child(div().flex_none().text_color(t.dim).child(`由 ${task.name} 操作`))
+      .child(div().flex_none().text_color(t.dim).child(`driven by ${task.name}`))
       .when(others.length > 0, (el) => el.child(div().flex_none().px(4).rounded(4).text_size(11)
-        .bg(t.ansi3 ?? t.raised).text_color(t.background).child(`共用：${others.join("、")}`)))
+        .bg(t.ansi3 ?? t.raised).text_color(t.background).child(`shared with ${others.join(", ")}`)))
       .child(div().flex_1().truncate().text_color(info.last?.ok === false ? t.blocked : t.dim).child(last));
   }
 
@@ -538,23 +538,23 @@ export default class Board extends View {
     for (const x of this.tasks) counts[x.state] = (counts[x.state] ?? 0) + 1;
     const needs = (counts.blocked ?? 0) + (counts.waiting ?? 0) + (counts.failed ?? 0);
     const summary = [
-      needs ? `${needs} 需要你` : null,
-      counts.unread ? `${counts.unread} 待读` : null,
-      counts.running ? `${counts.running} 在跑` : null,
-      counts.done ? `${counts.done} 做完` : null,
+      needs ? `${needs} need you` : null,
+      counts.unread ? `${counts.unread} unread` : null,
+      counts.running ? `${counts.running} running` : null,
+      counts.done ? `${counts.done} done` : null,
     ].filter(Boolean).join(" · ");
     const header = h_flex().h(HEADER).flex_none().px(8).gap(8).items_center().text_size(12)
       .bg(t.chrome).text_color(t.muted)
-      .child(div().text_color(t.foreground).child("任务看板"))
+      .child(div().text_color(t.foreground).child("Tasks"))
       .child(div().flex_1().truncate().text_color(needs ? (t.ansi3 ?? t.blocked) : t.muted).child(summary))
       .child(div().text_color(this.error ? t.blocked : t.dim)
-        .child(this.error ? "读取失败" : this.at ? clock(this.at) : "读取中 …"))
+        .child(this.error ? "read failed" : this.at ? clock(this.at) : "reading…"))
       .when(Boolean(this.stopped), (el) => el.child(div().text_color(t.blocked).child(this.stopped)))
       // The preview pane was closed: a way to get it back.
       .when(!checking() && !this.hasPreview(), (el) => el.child(div().id("open-preview").px(6).rounded(4)
         .text_color(t.foreground).bg(t.raised).hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => { this.asked = 0; this.openPreview(); cx.notify(); })
-        .child("打开预览")));
+        .child("Open preview")));
     const rows = this.lines().map((l) => {
       const selected = (sel?.kind ?? "agent") === l.kind && sel?.address === l.task.address;
       return l.kind === "agent" ? this.agentRow(l.task, selected, t) : this.screenRow(l.task, selected, t);
@@ -562,16 +562,16 @@ export default class Board extends View {
     const body = this.error && !this.tasks.length
       ? div().p(12).text_size(12).text_color(t.blocked).child(this.error)
       : !this.tasks.length
-        ? div().p(12).text_size(12).text_color(t.dim).child(this.at ? "没有 router 派出的 agent" : "读取中 …")
+        ? div().p(12).text_size(12).text_color(t.dim).child(this.at ? "The router has no agents running" : "reading…")
         : v_flex().id("rows").flex_1().overflow_y_scrollbar().children(rows);
     const help = v_flex().flex_none().px(8).py(3).gap(1).text_size(11).text_color(t.dim)
       .child(h_flex().h(16).gap(6).items_center()
         .child(div().flex_none().text_color(kindColor("agent", t)).child("agent"))
-        .child(div().flex_none().child("每行一个；缩进的"))
-        .child(div().flex_none().text_color(kindColor("screen", t)).child("屏幕"))
-        .child(div().flex_1().truncate().child("是它操作的 bash-screen 屏幕 · ↑↓ 移动 · Enter 在 agent 和屏幕之间跳")))
+        .child(div().flex_none().child("one per row; indented under it, the"))
+        .child(div().flex_none().text_color(kindColor("screen", t)).child("screen"))
+        .child(div().flex_1().truncate().child("it drives · ↑↓ move · Enter jumps between the two")))
       .child(div().h(16).truncate()
-        .child("agent 行：下面只读看终端，点「操作 ↗」或按 o 在浮窗里打字。屏幕行：下面就是 bash-screen 窗格，Take over 接管、1:2/1:1 换清晰度，o 放大（顶上「Zoomed」还原）"));
+        .child("Agent: its terminal below, watch only; o opens it to type in. Screen: bash-screen's pane below (Take over, 1:2 / 1:1); o zooms it, \"Zoomed\" at the top ends that"));
     return v_flex().id("root").size_full().bg(t.background)
       .track_focus(this.handle)
       .on_size_change((size, _cx) => { this.size = size; })

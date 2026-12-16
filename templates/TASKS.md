@@ -1,15 +1,15 @@
-# 任务索引
+# Tasks
 
-一行一个任务（一个 agent）。细节、指令原文和时间线在 `tasks/<name>/`。状态：queued / running / waiting-user / blocked / done / failed / closed。
+One row per task, which is one agent. Details, the exact instructions and the timeline are in `tasks/<name>/`. States: queued / running / waiting-user / blocked / done / failed / closed.
 
-## 线程
+## Threads
 
-| thread | 用户目标 | 主 agent | 任务 |
+| thread | goal | main agent | tasks |
 |---|---|---|---|
 
-## 任务
+## Tasks
 
-`bin/dispatch.sh` 在文件末尾追加一行，所以这张表要放在最后。
+`bin/dispatch.sh` adds a row at the end of this file, so this table has to stay last.
 
-| 启动 | thread | name | 项目 | 终端 | 状态 | 结果 |
+| started | thread | name | project | terminal | status | result |
 |---|---|---|---|---|---|---|

@@ -119,7 +119,7 @@ scenario("screen row: one split, old preview closed, bash-screen pane named", { 
   const below = app.below();
   assert.equal(below.length, 1);
   assert.equal(below[0].mod, "bash-screen");
-  assert.ok(below[0].name.startsWith("屏幕 host-a · session-1 · 由 demo-task 操作"));
+  assert.ok(below[0].name.startsWith("Screen host-a · session-1 · driven by demo-task"));
   assert.deepEqual(below[0].props, { host: "host-a", session: "session-1" });
   assert.equal(app.panes.length, 3);
 });
@@ -217,7 +217,7 @@ scenario("a screen pane is published with its screen label only", {}, ({ app, bo
   assert.equal(shown.length, 1);
   assert.equal(shown[0].screen, "host-a/session-1");
   assert.deepEqual(Object.keys(shown[0]).sort(), ["focused", "mod", "pane", "screen"]);
-  assert.ok(!JSON.stringify(v).includes("由 demo-task"), "the pane name leaked into the published list");
+  assert.ok(!JSON.stringify(v).includes("driven by"), "the pane name leaked into the published list");
   board.select({ kind: "agent", task: board.tasks[0] });
   run(40);
   assert.equal(app.shared["agent-prism-board.panes"].panes.filter((p) => p.screen).length, 0);
@@ -359,12 +359,9 @@ scenario("zoom: focus moved by the person, or the tab hidden, is left alone", {}
   assert.ok(!app.calls.slice(before).some(([n]) => n === "pane.focus"), "focused a pane in a hidden tab");
 });
 
-// ---- names: every match uses the new names, in both mods
-for (const [file, src] of [["board", boardSrc], ["preview", previewSrc]]) {
-  assert.ok(!/router-board/.test(src), `${file} still mentions router-board`);
-}
+// ---- both mods use the same selection key
 const key = (src) => src.match(/const SELECTED = "([^"]+)"/)[1];
 assert.equal(key(boardSrc), key(previewSrc));
 assert.equal(key(boardSrc), "agent-prism-board.selected");
-console.log("ok    both mods use the new names and the same selection key");
+console.log("ok    both mods use the same selection key");
 console.log("\nall passed");

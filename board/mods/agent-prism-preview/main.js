@@ -95,7 +95,7 @@ export default class Preview extends View {
   terminalBody(t) {
     if (!this.text) {
       return div().p(12).text_size(12).text_color(this.textError ? t.blocked : t.dim)
-        .child(this.textError ?? "读取终端 …");
+        .child(this.textError ?? "reading the terminal…");
     }
     const fits = this.size ? Math.max(1, Math.floor((this.size.height - HEADER - 8) / TEXT_LINE)) : 40;
     const lines = this.text.slice(-fits);
@@ -111,7 +111,7 @@ export default class Preview extends View {
     const screen = w?.kind === "screen";
     const color = kindColor(screen ? "screen" : "agent", t);
     const tag = div().flex_none().px(6).rounded(4).text_size(11).bg(color).text_color(t.background)
-      .child(screen ? "屏幕" : "agent 终端");
+      .child(screen ? "screen" : "agent terminal");
     const header = h_flex().h(HEADER).flex_none().px(8).gap(6).items_center().text_size(12)
       .bg(t.chrome).text_color(t.muted)
       .when(Boolean(w), (el) => el.child(tag))
@@ -120,10 +120,10 @@ export default class Preview extends View {
         .child(div().flex_none().text_color(t.muted).child(w.address)))
       .when(screen, (el) => el.child(div().flex_none().text_color(t.foreground).child(String(w.screen))))
       .child(div().flex_1())
-      .when(!w, (el) => el.child(div().text_color(t.dim).child("预览")))
+      .when(!w, (el) => el.child(div().text_color(t.dim).child("Preview")))
       .when(Boolean(w) && !screen, (el) => el
         .child(div().flex_none().text_color(this.textError ? t.blocked : t.dim)
-          .child(this.textError ? "读取失败" : "只读"))
+          .child(this.textError ? "read failed" : "watch only"))
         // This pane only shows; typing to the agent happens in Herdr's own floating view,
         // the same one a click on the agent in the sidebar's tree opens.
         .child(div().id("operate").flex_none().px(6).rounded(4)
@@ -133,16 +133,16 @@ export default class Preview extends View {
             const listed = panes().some((p) => p.terminal === w.address);
             run(listed ? "pane.focus" : "terminal.peek", { terminal: w.address });
           })
-          .child("在浮窗里操作 ↗")))
+          .child("operate ↗")))
       .when(Boolean(w?.screen) && !screen, (el) => el.child(div().id("jump").flex_none().px(6).rounded(4)
         .text_color(kindColor("screen", t))
         .hover((st) => st.bg(t.raised))
         .on_click((_e, cx) => this.jump(cx))
-        .child("看它操作的屏幕 →")));
+        .child("its screen →")));
     const body = !w
-      ? div().p(12).text_size(12).text_color(t.dim).child("在上面的看板里点一行：agent 行在这里看它的终端，屏幕行把这里换成 bash-screen 窗格")
+      ? div().p(12).text_size(12).text_color(t.dim).child("Click a row on the board above: an agent's terminal shows here, a screen puts bash-screen's pane here")
       : screen
-        ? div().p(12).text_size(12).text_color(t.dim).child("看板正在把这里换成 bash-screen 窗格 …")
+        ? div().p(12).text_size(12).text_color(t.dim).child("The board is putting bash-screen's pane here…")
         : this.terminalBody(t);
     return v_flex().id("root").size_full().bg(t.background)
       .track_focus(this.handle)

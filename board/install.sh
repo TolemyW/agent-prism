@@ -5,8 +5,6 @@
 # - agent-prism-board gets main.js, mod.json, board-data.py and prism_config.py (the
 #   data script reads the records directory from its config), so the installed mod does
 #   not depend on where this repository lives.
-# - Mods from before the rename (router-board, router-board-preview, router-board-frame):
-#   their open board is closed first (`herdr-app do router-board.close`), then they are removed.
 # - Only with a runtime whose terminals the Herdr app can show (AGENT_PRISM_RUNTIME).
 # A screen row is shown by bash-screen's own mod, which bash-screen's Herdr setup installs.
 set -eu
@@ -21,15 +19,6 @@ python3 "$prism/lib/prism_runtime.py" need board >/dev/null
 [ -d "$home/mods" ] || { echo "No Herdr app folder at $home. Install the Herdr app (https://herdr.dev) and open it once." >&2; exit 1; }
 command -v herdr-app >/dev/null || { echo "herdr-app is not on PATH; it comes with the Herdr app." >&2; exit 1; }
 [ -f "$home/mods/bash-screen/main.js" ] || echo "Note: the bash-screen mod is not installed; screen rows will show nothing under the board." >&2
-
-if [ -d "$home/mods/router-board" ]; then
-  do_ herdr-app do router-board.close >/dev/null 2>&1 || true
-  [ $dry = 1 ] || sleep 1
-fi
-for old in router-board router-board-preview router-board-frame; do
-  [ -e "$home/mods/$old" ] && do_ rm -rf "${home:?}/mods/$old"
-done
-[ -e "$home/data/router-board" ] && do_ rm -rf "${home:?}/data/router-board"
 
 for name in agent-prism-board agent-prism-preview; do
   do_ mkdir -p "$home/mods/$name"

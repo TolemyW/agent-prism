@@ -37,6 +37,10 @@ ROUTER = sys.argv[1] if len(sys.argv) > 1 else prism_config.records()
 LABELS_KEPT = ("task", "thread", "screen", "board")
 HIDDEN = {n.strip() for n in prism_config.value("AGENT_PRISM_BOARD_HIDE").split(",") if n.strip()}
 CTX = re.compile(r"ctx:\s*(\d+)%")
+# The task table of TASKS.md, and what ends the latest result in it; the second
+# form of each is for records written before the project turned to English.
+TASKS_HEADINGS = ("## Tasks", "## 任务")
+EARLIER = re.compile(r"Earlier:|此前[：:]")
 PROMPT = re.compile(r"prompt-(\d+)\.md$")
 
 
@@ -100,7 +104,7 @@ def tasks_md():
     in_tasks = False
     for line in lines:
         if line.startswith("## "):
-            in_tasks = line.strip() == "## 任务"
+            in_tasks = line.strip() in TASKS_HEADINGS
             continue
         if not in_tasks or not line.startswith("|"):
             continue
@@ -108,7 +112,7 @@ def tasks_md():
         if len(cells) < 7 or cells[2] in ("name", "") or set(cells[0]) <= set("-: "):
             continue
         result = "|".join(cells[6:]).strip()
-        latest = result.split("此前：")[0].split("此前:")[0].strip().rstrip("。；;")
+        latest = EARLIER.split(result)[0].strip().rstrip(".;。；")
         rows[cells[2]] = {"status": cells[5], "result": latest}
     return rows
 

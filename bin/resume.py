@@ -52,9 +52,10 @@ def closed_tasks(records):
             continue
         if set(line) <= set("|-: "):
             continue
-        if "name" in cols and ("状态" in cols or "status" in cols):
+        column = next((c for c in ("status", "状态") if c in cols), None)  # the second: older records
+        if "name" in cols and column:
             row = dict(zip(cols, cells))
-            status[row.get("name", "")] = row.get("状态", row.get("status", ""))
+            status[row.get("name", "")] = row.get(column, "")
     return {n for n, s in status.items() if s == "closed"}
 
 

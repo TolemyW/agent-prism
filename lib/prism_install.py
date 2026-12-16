@@ -207,7 +207,7 @@ def main(args):
                 plan.add("keep", path)
                 continue
             with open(os.path.join(PRISM, "templates", name), encoding="utf-8") as f:
-                text = f.read().replace("<记录目录名>", os.path.basename(records))
+                text = f.read().replace("<records-dir-name>", os.path.basename(records))
             plan.add("create", path, "from templates/", lambda path=path, text=text: write(path, text, 0o644))
         if not os.path.isdir(os.path.join(records, "tasks")):
             plan.add("create", os.path.join(records, "tasks") + os.sep, "",

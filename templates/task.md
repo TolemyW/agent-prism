@@ -1,19 +1,19 @@
 # <name>
 
 - thread: <slug>
-- project: `<项目目录>`
-- agent: claude · hc `<地址>`
+- project: `<project directory>`
+- agent: claude · hc `<address>`
 - created: <YYYY-MM-DD HH:MM>
 - status: running
 
-## 目标
+## Goal
 
-（一两句：用户要什么、验收标准）
+(One or two sentences: what the user wants, and how to tell it is done.)
 
-## 时间线
+## Timeline
 
-- <YYYY-MM-DD HH:MM> 启动（prompt-01.md），hc <地址>
+- <YYYY-MM-DD HH:MM> started (prompt-01.md), hc <address>
 
-## 结果
+## Result
 
-（产出文档路径、结论要点）
+(Paths of the documents it wrote, and the main conclusions.)

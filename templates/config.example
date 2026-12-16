@@ -1,16 +1,19 @@
-# agent-prism 的本机配置：~/.config/agent-prism/config（或 $AGENT_PRISM_CONFIG 指向的文件）。
-# 每行 KEY=value，等号两边不留空格；以 # 开头的行是注释。同名环境变量优先于这里。
+# agent-prism's settings on this machine: ~/.config/agent-prism/config, or the file
+# $AGENT_PRISM_CONFIG names. One KEY=value per line, no spaces around =; lines starting
+# with # are comments. An environment variable of the same name wins.
 
-# 记录目录：TASKS.md 和 tasks/<name>/ 所在的目录。
-# 没配时，脚本用当前目录（当前目录里要有 TASKS.md）。
+# The records directory, which holds TASKS.md and tasks/<name>/.
+# Without it, the tools use the current directory if it has a TASKS.md.
 AGENT_PRISM_RECORDS=~/my-router
 
-# 运行时：agent 的终端由谁来跑，见 docs/runtimes.md。不写就是 herdr-core（命令 hc）。
+# The runtime that keeps the agents' terminals alive; see docs/runtimes.md.
+# Without it: herdr-core (the hc command).
 # AGENT_PRISM_RUNTIME=herdr-core
 
-# 派出的 agent 用的代理（hc run 不经过交互式 shell，~/.zshrc 里的代理带不过去）。
-# 不写或留空 = 不加代理。下面是示例地址，换成你自己的再去掉 #。
+# An http(s) proxy for the agents. `hc run` does not go through an interactive shell, so a
+# proxy set in ~/.zshrc does not reach them. Leave it out for none. This address is only an
+# example: put in your own before removing the #.
 # AGENT_PRISM_PROXY=http://proxy.example:3128
 
-# 看板上不列的任务名，逗号分隔（比如正在改看板的那个 agent）。
+# Tasks the board leaves out, separated by commas.
 AGENT_PRISM_BOARD_HIDE=

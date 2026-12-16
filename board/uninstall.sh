@@ -4,8 +4,7 @@
 set -eu
 home=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 herdr-app do agent-prism-board.close >/dev/null 2>&1 || true
-for name in agent-prism-board agent-prism-preview router-board router-board-preview router-board-frame; do
+for name in agent-prism-board agent-prism-preview; do
   rm -rf "${home:?}/mods/$name"
 done
-rm -rf "${home:?}/data/router-board"
 echo "Removed the board mods from $home."

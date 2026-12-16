@@ -59,14 +59,14 @@ if [[ ! -f $rec/task.md ]]; then
 - created: $now
 - status: running
 
-## 目标
+## Goal
 
-（一两句：用户要什么、验收标准）
+(One or two sentences: what the user wants, and how to tell it is done.)
 
-## 时间线
+## Timeline
 
 MD
 fi
-python3 "$PRISM_BIN/tlog.py" "$rec/task.md" "- $now 启动（prompt-$(printf %02d $n).md），$rt_name $addr"
+python3 "$PRISM_BIN/tlog.py" "$rec/task.md" "- $now started (prompt-$(printf %02d $n).md), $rt_name $addr"
 print -r -- "| $now | $thread | $name | \`${cwd/#$HOME/~}\` | $addr | running | |" >> "$PRISM_RECORDS/TASKS.md"
 print -r -- "$out"

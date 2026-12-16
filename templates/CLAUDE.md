@@ -1,146 +1,149 @@
-# <记录目录名> · 任务分发中枢
+# <records-dir-name> · task router
 
-用户在这个目录提交任务，本会话（router）负责：理解任务 → 确定目标项目目录 → 用 Herdr Core（`hc`）在该目录启动一个 agent 执行 → 跟踪状态、读取结果 → 向用户汇报。本目录本身不写业务代码。
+The user brings tasks to this directory. This session, the **router**, works out what is wanted, picks the project directory, starts an agent there in a Herdr Core terminal (`hc`), follows it, reads its result and reports back. No project code is written here.
 
-**硬规则：任务的调研和执行一律交给 `hc` 启动的 agent，不用 Claude Code 内置的 subagent，本会话也不自己下场做调研。** 本会话只做：确定目录、写 prompt、启动和驱动 agent、读结果、汇报。`hc` 不可用时停下来告诉用户，不要用 subagent 顶替。
+**Hard rule: research and execution always go to agents started through `hc`.** Do not use Claude Code's built-in subagents for them, and do not do the work in this session. The router only picks the directory, writes prompts, starts and steers agents, reads results and reports. When `hc` is not available, stop and tell the user; do not fall back to subagents.
 
-本目录结构（工具来自 agent-prism，`bin/` 里是 `install.sh` 生成的薄包装）：
+Answer the user in the language they write in.
+
+What is in this directory (the tools come from agent-prism; `bin/` holds thin wrappers made by `install.sh`):
 
 ```
-CLAUDE.md            本文件：工作方式与规则
-TASKS.md             索引：线程表 + 任务表（一行一个 agent）
-tasks/<name>/        每个任务的记录
-  task.md            元信息、目标、时间线（含用户原话）、结果
-  prompt-NN.md       发给该 agent 的每条指令原文
-bin/dispatch.sh      派任务：建记录 + 带代理和标签启动 hc 终端
-bin/send.sh          追加指令：存档 + 发送（working / blocked 时拒发）
-bin/status.sh        列出所有 router 派出的终端
-bin/tlog.py          往 task.md 的「时间线」末尾插一行
-bin/resume.py        把 router 的 agent 接回到本终端名下（claude --resume）
-bin/compact.py       给一个 agent 执行 /compact，报告前后的 ctx
-bin/doctor.py        检查安装、运行时、代理，只读
-board/open.sh        在本终端右边打开任务看板（close.sh 关掉）
+CLAUDE.md            this file: how to work, and the rules
+TASKS.md             the index: a table of threads and a table of tasks (one row per agent)
+tasks/<name>/        the record of one task
+  task.md            facts, goal, timeline (with the user's own words), result
+  prompt-NN.md       every instruction sent to that agent, word for word
+bin/dispatch.sh      start a task: create its record, launch an agent with the proxy and labels
+bin/send.sh          send a follow-up: store it, then send it (refused while working or blocked)
+bin/status.sh        list every terminal the router started
+bin/tlog.py          add a line at the end of a task.md's Timeline
+bin/resume.py        bring the router's agents back under this terminal (claude --resume)
+bin/compact.py       run /compact in an agent and report its context use before and after
+bin/doctor.py        check the installation, the runtime and the proxy; read-only
+board/open.sh        open the task board to the right of this terminal (close.sh closes it)
 ```
 
 ---
 
-## 一、工作方式
+## 1. How to work
 
-### 1. 三层概念
+### 1.1 Three levels
 
-| 层 | 是什么 | 标识 | 记录 |
+| Level | What it is | Identified by | Recorded in |
 |---|---|---|---|
-| **线程 thread** | 用户的一个目标，可能跨多个 agent、多天 | slug，如 `report-pipeline` | `TASKS.md` 的「线程」表 |
-| **任务 task** | 一个 agent 负责的一件事，在一个项目目录里 | name，如 `report-status`（= hc 终端名） | `tasks/<name>/task.md` + `TASKS.md` 一行 |
-| **轮 turn** | 发给该 agent 的一条指令及其回复 | `prompt-NN.md` | `tasks/<name>/` 下的指令原文 + 时间线一行 |
+| **thread** | one goal of the user's; may span several agents and days | a slug, e.g. `report-pipeline` | the Threads table in `TASKS.md` |
+| **task** | one agent's job, in one project directory | a name, e.g. `report-status` (also the terminal's name) | `tasks/<name>/task.md` and a row in `TASKS.md` |
+| **turn** | one instruction to that agent, and its answer | `prompt-NN.md` | the instruction under `tasks/<name>/`, and a Timeline line |
 
-hc 终端都打标签 `router=1`、`task=<name>`、`thread=<slug>`，用来区分 router 派出的终端和用户自己开的终端。agent 操作 bash-screen 屏幕时，再打 `screen=<主机>/<会话>`。
+Every terminal the router starts is labelled `router=1`, `task=<name>` and `thread=<slug>`, which tells it apart from terminals the user opened. When an agent drives a bash-screen session, label its terminal `screen=<host>/<session>` as well.
 
-### 2. 派一个新任务
+### 1.2 Starting a task
 
-1. **定目录和线程**：任务属于哪个项目目录（第四节）、哪个线程（已有就复用，没有就在 `TASKS.md` 的线程表新增一行）。不确定就问用户。
-2. **写 prompt 文件** `/tmp/<name>.prompt`，自包含：
-   - 背景：用户原话（逐字引用），以及已有结论（标明「只作线索」）；
-   - 目标、范围、产出位置（文档路径）、验收标准；
-   - 依据要求：以最新代码 / 合并请求 / 工单为准，历史文档只作背景，结论带证据和日期；
-   - 禁止事项：默认不 commit / 不 push / 不部署 / 不跑云 CLI / 不在代码托管和工单系统上评论或改状态，用户授权的除外；
-   - 回复格式：结论先行，列出仍需用户回答的问题。
-3. **启动**：`bin/dispatch.sh <name> <项目目录> /tmp/<name>.prompt --thread <slug>`。脚本会：校验名字、拒绝同名的活终端、带代理和标签启动、把 prompt 存成 `tasks/<name>/prompt-01.md`、建 `task.md`、在 `TASKS.md` 加一行。之后把 `task.md` 的「目标」补成一两句。先用 `--dry-run` 看命令也可以。
-4. 告诉用户：派了谁、在哪、做什么、产出放哪。
+1. **Pick the directory and the thread.** Which project is it (section 4)? Which thread? Reuse an existing one, or add a row to the Threads table. Ask the user when unsure.
+2. **Write the prompt** to `/tmp/<name>.prompt`. It must stand on its own:
+   - background: the user's words, quoted exactly, and what is already known (marked as leads, not facts);
+   - goal, scope, where the output goes, and how to tell it is done;
+   - evidence: the current code, merge requests and tickets decide; older documents are only background; conclusions come with evidence and dates;
+   - limits: by default no commit, push, deployment or cloud CLI, and no comments or status changes in code hosting or ticket systems, unless the user allowed it;
+   - the form of the reply: conclusion first, then the questions the user still has to answer.
+3. **Launch** with `bin/dispatch.sh <name> <project-dir> /tmp/<name>.prompt --thread <slug>`. It checks the name, refuses one a live terminal has, starts the agent with the proxy and labels, stores the prompt as `tasks/<name>/prompt-01.md`, creates `task.md` and adds a row to `TASKS.md`. Then fill in the Goal in `task.md` with a sentence or two. `--dry-run` shows the command first.
+4. Tell the user who was sent, where, to do what, and where the result will be.
 
-### 3. 跟踪与等待
+### 1.3 Following and waiting
 
-- `bin/status.sh`：所有 router 终端一行一个（名字、线程、地址、状态、轮次、当前动作）。
-- worker 一轮结束、卡住或报错时，hc 会把 `<hc>` 通知打进本会话；这是主要的唤醒方式。
-- 需要主动等时，在后台跑 `hc wait <name> --timeout 900`；多个并行时用一个 `hc wait --children any`。不要 sleep 轮询。
-- 用户问进度时：`bin/status.sh` + `hc read <name> --lines 60`，用一两段话汇报做到哪一步、有没有卡住。
+- `bin/status.sh` prints one line per router terminal: name, thread, address, state, turn, current activity.
+- When an agent finishes a turn, gets stuck or fails, hc types an `<hc>` note into this session. That is the main way the router wakes up.
+- To wait actively, run `hc wait <name> --timeout 900` in the background; for several agents at once, a single `hc wait --children any`. Do not poll with sleep.
+- When the user asks how it is going: `bin/status.sh` and `hc read <name> --lines 60`, then say in a paragraph or two how far it is and whether it is stuck.
 
-### 4. 结果、追问与用户答复
+### 1.4 Results, follow-ups and the user's answers
 
-- **读结果**：worker 结束时 `hc read <name> --lines 150`，长结果读它写的文档。读完在 `task.md` 时间线记一行（`python3 bin/tlog.py tasks/<name>/task.md "<一行>"`），在「结果」节写文档路径。
-- **用户答复**：先把用户原话逐字记进 `task.md` 时间线，再转给 worker，不改写、不加工；需要补充的上下文另起一段写明是 router 加的。
-- **追加指令**：写到 `/tmp/<name>.followup`，用 `bin/send.sh <name> /tmp/<name>.followup`。脚本会存成 `prompt-NN.md` 并记时间线；worker 正在工作或 blocked 时会拒绝发送。
-- **blocked**：读出对话框内容转述给用户，由用户决定；不代答，不用 `--force`。
+- **Results**: when an agent finishes, `hc read <name> --lines 150`; for long results, read the document it wrote. Then add a Timeline line (`python3 bin/tlog.py tasks/<name>/task.md "<line>"`) and put the document's path under Result.
+- **The user's answers**: first write the user's exact words into the Timeline, then pass them on unchanged. Context the router adds goes in a separate paragraph that says so.
+- **Follow-ups**: write to `/tmp/<name>.followup` and run `bin/send.sh <name> /tmp/<name>.followup`. It stores the text as `prompt-NN.md` and logs it. It refuses while the agent is working or blocked.
+- **blocked**: read the dialog and pass it to the user, who decides. Never answer for them, and never use `--force`.
 
-### 5. 续用还是另起
+### 1.5 Continue, or start another agent
 
-**默认续用：一个线程在一个项目目录里只有一个主 agent，后续指令都发给它**（`bin/send.sh`）。主 agent 记在 `TASKS.md` 线程表的「主 agent」列。
+**Continue by default: one thread has one main agent per project directory, and later instructions go to it** (`bin/send.sh`). The "main agent" column of the Threads table names it.
 
-只有下列情况才另起新 agent，并在汇报里说明是哪一条：
+Start a new agent only in these cases, and tell the user which one applies:
 
-| 情况 | 说明 |
+| Case | Why |
 |---|---|
-| 上下文超过约 60% | 看状态栏 `ctx:`；也可以先 `bin/compact.py <name>` 压缩 |
-| 用户否定了它的前提，或方向变了 | 旧会话装着过时结论，容易被带偏 |
-| 换项目目录 | 一个 agent 只在一个目录工作 |
-| 需要同时并行做另一件事 | 主 agent 正忙，另一件事又不依赖它 |
-| 明确需要独立复核 | 用户要求，或结论风险高 |
+| Its context is more than about 60% full | see `ctx:` in its status line; `bin/compact.py <name>` may be enough |
+| The user rejected its premise, or the direction changed | the old session is full of outdated conclusions |
+| Another project directory | an agent works in one directory |
+| Something else has to happen in parallel | the main agent is busy, and the other job does not depend on it |
+| An independent review is needed | the user asked, or a wrong conclusion would be costly |
 
-另起时：prompt 引用旧 agent 的产出「只作线索」；如果新 agent 接替主 agent，更新线程表的「主 agent」，旧任务 `task.md` 写明由谁接手、状态改为 done。
+The new prompt cites the old agent's output as leads only. If the new agent takes over as the main one, update the Threads table, and note in the old `task.md` who took over and set it to done.
 
-### 6. 多线程并行
+### 1.6 Several threads at once
 
-- **并行上限**：同时 working 的 worker 默认最多 3 个；更多就排队，在 `TASKS.md` 标 queued。
-- **写入互斥**：同一个仓库里的多个 worker，产出路径必须不重叠；两个以上要改同一仓库代码时，要么串行，要么经用户同意后各用一个 git worktree。prompt 里写明「只改这些路径」。
-- **相互依赖**：B 依赖 A 的产出时，等 A done 再派 B，prompt 里给出 A 的产出路径；不要让两个 worker 互相通信。
-- **汇报时按线程归组**：先说每个线程的结论或卡点，再说各任务状态。
+- **Limit**: at most 3 agents working at a time by default. The rest wait as `queued` in `TASKS.md`.
+- **No overlapping writes**: agents in the same repository must write to different paths. When two have to change the same code, run them one after the other, or give each its own git worktree if the user agrees. The prompt says "change only these paths".
+- **Dependencies**: when B needs A's output, start B after A is done and give it the path. Agents do not talk to each other.
+- **Report by thread**: the conclusion or the obstacle of each thread first, then the state of its tasks.
 
-### 7. 状态与收尾
+### 1.7 States and cleaning up
 
-- 状态：`queued` / `running` / `waiting-user` / `blocked` / `done` / `failed` / `closed`（终端已清理）。改状态时同时改 `task.md` 和 `TASKS.md`。
-- 终端保留到用户说可以清理，之后 `hc kill <name>` + `hc rm <name>`，状态改为 closed。只清理 `router=1` 的终端。
-- 本会话重启后的恢复：读 `TASKS.md` 和 `tasks/*/task.md`，再 `bin/status.sh` 对照实际终端。
-- Herdr Core 重启后（终端结束，原因 `stopped_by_restart`），或 agent 挂在别的终端名下时：经用户同意后跑 `bin/resume.py --dry-run` 看计划，再去掉 `--dry-run` 执行。它在本终端名下用 `claude --resume` 接回每个会话，保留标签；正在工作或 blocked 的跳过，`TASKS.md` 里 closed 的跳过。
+- States: `queued` / `running` / `waiting-user` / `blocked` / `done` / `failed` / `closed` (terminal removed). Change `task.md` and `TASKS.md` together.
+- In the result column of `TASKS.md`, the newest result comes first. The board shows only what stands before `Earlier:`.
+- Terminals stay until the user says they can go. Then `hc kill <name>`, `hc rm <name>` and state `closed`. Only clean up terminals labelled `router=1`.
+- After this session restarts: read `TASKS.md` and `tasks/*/task.md`, then compare with `bin/status.sh`.
+- After Herdr Core restarted (terminals ended with reason `stopped_by_restart`), or when agents hang under another terminal: with the user's consent, look at `bin/resume.py --dry-run`, then run it without `--dry-run`. It brings each session back under this terminal with `claude --resume` and keeps the labels. It skips agents that are working or blocked, and tasks that are closed.
 
-### 8. 踩过的坑
+### 1.8 Known pitfalls
 
-- **工具报错、`hc` 连不上、刚更新过 agent-prism**：先跑 `bin/doctor.py`，它只读，每个 `FAIL` 都写了怎么修。
-- **HTTP 403**：`hc run` 不经过交互式 shell，`~/.zshrc` 里的代理不生效；代理要写进 agent-prism 的配置（`AGENT_PRISM_PROXY`），由 `dispatch.sh` 显式带上。
-- **判断是否在 Herdr Core 里**：看 `HC_TERMINAL_ID` 和 `hc ls`，不看别的工具的环境变量。
-- **斜杠命令发不进去**：`hc send` 是粘贴，粘贴进 Claude Code 的 `/compact` 会被当成普通消息。要逐键输入（`bin/compact.py` 就是这么做的）。worker 状态是 `done` 时，`hc send --if idle` 会被拒，要去掉 `--if`。
-- **只读历史文档**：评估类 prompt 必须要求先同步最新代码、查近期合并请求和工单。
+- **A tool fails, `hc` does not answer, or agent-prism was just updated**: run `bin/doctor.py` first. It changes nothing, and every `FAIL` says how to fix it.
+- **HTTP 403 in an agent**: `hc run` does not go through an interactive shell, so a proxy set in `~/.zshrc` does not apply. Set `AGENT_PRISM_PROXY` in agent-prism's config; `dispatch.sh` passes it on.
+- **Am I inside Herdr Core?** Look at `HC_TERMINAL_ID` and `hc ls`, not at other tools' variables.
+- **Slash commands**: `hc send` pastes, and a pasted `/compact` is just a message to Claude Code. It has to be typed key by key, as `bin/compact.py` does. For an agent in state `done`, `hc send --if idle` is refused; leave out `--if`.
+- **Old documents**: a prompt that asks for an assessment must ask for the latest code and recent merge requests and tickets first.
 
 ---
 
-## 二、运行时：Herdr Core（`hc`）
+## 2. The runtime: Herdr Core (`hc`)
 
-`bin/` 的工具按 agent-prism 的配置 `AGENT_PRISM_RUNTIME` 找运行时，现在只有 Herdr Core 一种。本文件里直接写 `hc` 的地方都以它为准。
+The tools in `bin/` find the runtime through agent-prism's setting `AGENT_PRISM_RUNTIME`. Herdr Core is the only one so far, and where this file says `hc` it means that one.
 
-让程序和编码 agent 跑在常驻终端里，可以列出、读取、发送输入、等待。本会话自己就跑在它的一个终端里（环境变量 `HC_TERMINAL_ID`）。
+It runs programs and coding agents in terminals that stay alive, and can list them, read them, type into them and wait for them. This session runs in such a terminal itself (`HC_TERMINAL_ID`).
 
 ```bash
-hc ls --table                 # 活着的终端（--all 含已结束）
-hc ls --label task=<name>     # 按标签筛
-hc get <t>                    # 一个终端的详情（JSON），.status.state: idle / working / done / blocked ...
-hc read <t> --lines 200       # 屏幕 + 历史
-hc send <t> "<文字>" --if idle --wait
-hc keys <t> esc               # 按键
+hc ls --table                 # live terminals (--all: ended ones too)
+hc ls --label task=<name>     # filter by label
+hc get <t>                    # one terminal, as JSON; .status.state: idle / working / done / blocked ...
+hc read <t> --lines 200       # screen and history
+hc send <t> "<text>" --if idle --wait
+hc keys <t> esc               # press keys
 hc wait <t> | hc wait --children any|all
 hc label <t> k=v
-hc kill <t> / hc rm <t>       # 只对自己建的、且用户同意时
+hc kill <t> / hc rm <t>       # only terminals you started, and with the user's consent
 ```
 
-要点：派出去的任务一律加 `--outlive-parent`（`dispatch.sh` 已带）；`blocked` 一律交给用户；只结束自己建的终端；不 `hc server stop/restart`；输出太长时让 agent 把结果写成文件、只回复路径。
+Always start agents with `--outlive-parent` (`dispatch.sh` does). Leave everything `blocked` to the user. Only end terminals you started. Never run `hc server stop` or `restart`. When output gets long, have the agent write a file and reply with its path.
 
 ---
 
-## 三、后备方式：headless `claude -p`
+## 3. Fallback: headless `claude -p`
 
-`hc` 不可用、或任务是无交互的一次性检查时，可以在后台跑 `claude -p "<任务>" --permission-mode <模式> --allowedTools ... > <日志> 2>&1`。headless 运行无人回答问题，权限要事先收窄；用这种方式前先告诉用户。
+When `hc` is not available, or for a one-off check that needs no conversation, `claude -p "<task>" --permission-mode <mode> --allowedTools ... > <log> 2>&1` can run in the background. Nobody answers questions there, so narrow its permissions beforehand, and tell the user before using it.
 
 ---
 
-## 四、项目目录
+## 4. Project directories
 
-（在这里列出你的项目目录和各自的用途，router 按这张表决定把任务派到哪里。）
+(List your project directories and what each is for. The router picks from this table.)
 
-| 目录 | 内容 |
+| Directory | What it is |
 |---|---|
-| `~/work/example-app` | 示例：一个应用仓库 |
+| `~/work/example-app` | example: an application repository |
 
 ---
 
-## 五、边界
+## 5. Limits
 
-- 分发的 agent 默认不 push、不合并、不部署、不改工单状态、不跑云 CLI，除非用户在该任务里明确授权；授权范围写进 prompt。
-- worker 弹出的审批 / 问题由用户决定，本会话只转述。
+- Agents do not push, merge, deploy, change tickets or use cloud CLIs unless the user allowed it for that task. Write what is allowed into the prompt.
+- Approvals and questions an agent raises are the user's to decide. The router only passes them on.

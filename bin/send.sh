@@ -22,5 +22,5 @@ p=("$rec"/prompt-*.md(N)); n=$(( ${#p} + 1 ))
 f="prompt-$(printf %02d $n).md"
 cp "$msg" "$rec/$f"
 $prism_rt send "$name" "$(<"$msg")"
-# Insert the log line at the end of the 时间线 section (before the next "## " heading), not at end of file.
-python3 "$PRISM_BIN/tlog.py" "$rec/task.md" "- $(date '+%Y-%m-%d %H:%M') 追加指令（$f）"
+# Insert the log line at the end of the Timeline section (before the next "## " heading), not at end of file.
+python3 "$PRISM_BIN/tlog.py" "$rec/task.md" "- $(date '+%Y-%m-%d %H:%M') follow-up sent ($f)"

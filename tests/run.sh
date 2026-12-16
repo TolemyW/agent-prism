@@ -1,11 +1,13 @@
 #!/bin/zsh
-# Tests against a fake hc (tests/fake-hc) and a throwaway records directory.
+# Tests against a fake hc (tests/fake-hc), a throwaway records directory, home and config.
 # Nothing here reaches a real terminal: PATH puts the fake hc first.
 # usage: tests/run.sh
 set -eu
 root=${0:A:h:h}
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+short=$(mktemp -d /tmp/prism.XXXXXX)  # for a socket: its path must stay under about 100 bytes
+listener=
+trap '[[ -z $listener ]] || kill $listener; rm -rf "$tmp" "$short"' EXIT
 mkdir -p "$tmp/path" "$tmp/records/tasks" "$tmp/project"
 ln -s "$root/tests/fake-hc" "$tmp/path/hc"
 export PATH="$tmp/path:$PATH" FAKE_HC_STATE="$tmp/hc.json" FAKE_HC_LOG="$tmp/hc.log"
@@ -122,6 +124,123 @@ unset AGENT_PRISM_APP_HOME
 printf '# x\n\n## 时间线\n- a\n\n## 结果\n\nr\n' > "$tmp/t.md"
 python3 "$root/bin/tlog.py" "$tmp/t.md" "- b"
 check "tlog inserts at the end of 时间线" cmp -s "$tmp/t.md" =(printf '# x\n\n## 时间线\n- a\n- b\n\n## 结果\n\nr\n')
+
+# --- runtime: choosing it, and one that cannot do everything
+state "{\"terminals\": {$(term t5 agent live idle)}}"
+mkdir -p "$tmp/records/tasks/agent"
+run() { "$@" >"$tmp/out" 2>&1; }
+try() {  # try <root> <tool>: run it as it would be used; output in $tmp/out
+  local root=$1
+  case $2 in
+    dispatch.sh) set -- fresh "$tmp/project" "$tmp/p.txt" --thread demo; set -- "$root/bin/dispatch.sh" "$@" ;;
+    send.sh) set -- "$root/bin/send.sh" agent "$tmp/m.txt" ;;
+    resume.py) set -- "$root/bin/resume.py" --parent t0 ;;
+    compact.py) set -- "$root/bin/compact.py" agent ;;
+    screen-stop.py) set -- "$root/bin/screen-stop.py" host-x/sess-1 --wait 0 --settle 0 ;;
+    *) set -- "$root/bin/$2" ;;
+  esac
+  "$@" >"$tmp/out" 2>&1
+}
+tools=(dispatch.sh send.sh status.sh resume.py compact.py screen-stop.py)
+untouched() { [[ ! -e $tmp/records/tasks/fresh && ! -e $tmp/records/tasks/agent/prompt-01.md ]] && ! grep -qE '^(run|send|keys|kill|rm|label)' "$FAKE_HC_LOG"; }
+for tool in $tools; do
+  if AGENT_PRISM_RUNTIME=herdr try "$root" $tool; then bad "$tool refuses an unknown runtime"; else
+    check "$tool refuses an unknown runtime" grep -q 'unknown runtime: herdr; .*herdr-core' "$tmp/out"; fi
+done
+check "an unknown runtime changes nothing" untouched
+# A runtime with get and read only, in a copy of the repository.
+mkdir "$tmp/partial"; cp -R "$root"/{bin,lib,board,templates,install.sh} "$tmp/partial/"
+python3 - "$tmp/partial/lib/prism_runtime.py" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+partial = """class Partial(HerdrCore):
+    key = "partial"
+    features = frozenset()
+    find, send, keys, wait, launch, kill = Runtime.find, Runtime.send, Runtime.keys, Runtime.wait, Runtime.launch, Runtime.kill
+
+
+"""
+text = text.replace("RUNTIMES = {", partial + "RUNTIMES = {").replace("(HerdrCore,)", "(HerdrCore, Partial)")
+open(path, "w", encoding="utf-8").write(text)
+PY
+for tool missing in dispatch.sh launch send.sh send status.sh find resume.py "find, launch, kill, parent, session" compact.py "keys, wait" screen-stop.py find; do
+  if AGENT_PRISM_RUNTIME=partial try "$tmp/partial" $tool; then bad "$tool names what the runtime lacks"; else
+    check "$tool names what the runtime lacks" grep -q "the runtime partial does not support $tool; missing: $missing " "$tmp/out"; fi
+done
+check "a lacking runtime changes nothing" untouched
+dry() { "$root/bin/dispatch.sh" fresh "$tmp/project" "$tmp/p.txt" --thread demo --dry-run; }
+check "AGENT_PRISM_RUNTIME=herdr-core is the same as no key" cmp -s =(dry) =(AGENT_PRISM_RUNTIME=herdr-core dry)
+print 'AGENT_PRISM_RUNTIME=nothing\nAGENT_PRISM_RECORDS="'$tmp'/with space"' > "$tmp/conf"; mkdir "$tmp/with space"
+if AGENT_PRISM_CONFIG="$tmp/conf" dry >"$tmp/out" 2>&1; then bad "the config file chooses the runtime"; else
+  check "the config file chooses the runtime" grep -q 'unknown runtime: nothing' "$tmp/out"; fi
+check "the environment wins over the config file" run env AGENT_PRISM_CONFIG="$tmp/conf" AGENT_PRISM_RUNTIME=herdr-core "$root/bin/status.sh"
+out=$(unset AGENT_PRISM_RECORDS; AGENT_PRISM_CONFIG="$tmp/conf" AGENT_PRISM_RUNTIME=herdr-core dry)
+check "a quoted records directory is read the same by the zsh tools" grep -q "record: ${tmp:A}/with space/tasks/fresh" <<<"$out"
+if PATH=/usr/bin:/bin try "$root" dispatch.sh; then bad "dispatch without hc says so and writes nothing"; else
+  check "dispatch without hc says so and writes nothing" sh -c "grep -q 'not on PATH' '$tmp/out' && [ ! -e '$tmp/records/tasks/fresh' ]"; fi
+
+# --- install and doctor, in a throwaway home
+unset AGENT_PRISM_CONFIG AGENT_PRISM_RECORDS AGENT_PRISM_PROXY HC_TERMINAL_ID HC_SESSION http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" XDG_STATE_HOME="$short"
+unset HERDR_APP_HOME
+mkdir "$HOME"
+for p in claude codex; do print '#!/bin/sh' > "$tmp/path/$p"; chmod 755 "$tmp/path/$p"; done
+rec=$tmp/my-router conf=$XDG_CONFIG_HOME/agent-prism/config
+snap() { (cd "$tmp" && find my-router home -type f -exec ls -lT {} + 2>/dev/null || find my-router home -type f -exec ls -l --full-time {} +) | sort; }
+empty() { [[ ! -e $rec && ! -e $XDG_CONFIG_HOME ]]; }
+if run "$root/install.sh" "$rec"; then bad "install without --init refuses a missing directory"; else check "install without --init refuses a missing directory" empty; fi
+run "$root/install.sh" "$rec" --init --proxy http://proxy.test:3128 --dry-run
+check "install --dry-run lists the files" grep -q 'create .*/my-router/bin/dispatch.sh' "$tmp/out"
+check "install --dry-run writes nothing" empty
+check "install shows where each setting comes from" sh -c "grep -q 'AGENT_PRISM_RUNTIME  *herdr-core  *default' '$tmp/out' && grep -q 'AGENT_PRISM_PROXY  *set (not shown)  *from the command line' '$tmp/out'"
+for args in "--runtime herdr" "--board"; do
+  if run "$root/install.sh" "$rec" --init ${=args}; then bad "install $args stops before writing"; else check "install $args stops before writing" empty; fi
+done
+check "install --board says what is missing" grep -q 'No Herdr app folder' "$tmp/out"
+if run "$tmp/partial/install.sh" "$rec" --init --runtime partial --board; then bad "install --board refuses another runtime"; else
+  check "install --board refuses another runtime" sh -c "grep -q 'does not support board; missing: herdr-app' '$tmp/out' && [ ! -e '$rec' ]"; fi
+run "$root/install.sh" "$rec" --init --proxy http://proxy.test:3128
+check "install --init creates the records directory" sh -c "cd '$rec' && test -f TASKS.md -a -d tasks -a -x bin/doctor.py && grep -q '^# my-router' CLAUDE.md"
+check "install does not write a runtime that was not asked for" sh -c "grep -q '^AGENT_PRISM_RECORDS=.*/my-router' '$conf' && ! grep -q RUNTIME '$conf'"
+check "install and doctor never print the proxy" sh -c "! grep -q proxy.test '$tmp/out' && grep -q 'proxy .*set (config file)' '$tmp/out'"
+: > "$FAKE_HC_LOG"
+if run "$rec/bin/doctor.py"; then bad "doctor: a server that is not running"; else check "doctor: a server that is not running" grep -q 'FAIL  hc server .*not running' "$tmp/out"; fi
+check "doctor does not call hc commands that would start the server" sh -c "! grep -qvx -- --version '$FAKE_HC_LOG'"
+mkdir -p "$short/herdr-core/default"
+python3 -c '
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(600)' "$short/herdr-core/default/default.sock" &
+listener=$!
+for i in {1..50}; do [[ -S $short/herdr-core/default/default.sock ]] && break; sleep 0.1; done
+check "doctor: all good" run "$rec/bin/doctor.py"
+before=$(snap)
+run "$root/install.sh" "$rec" --init --proxy http://proxy.test:3128
+check "install again changes nothing" test "$before" = "$(snap)"
+print 'mine' > "$rec/bin/my-tool"; run "$root/install.sh" "$rec"
+check "install leaves another file in bin/ alone, without a backup" sh -c "grep -q mine '$rec/bin/my-tool' && ! ls -d '$rec'/bin.bak-* 2>/dev/null"
+for i in 1 2; do print "mine $i" > "$rec/bin/send.sh"; run "$rec/bin/doctor.py" || true; run "$root/install.sh" "$rec"; done
+baks=("$rec"/bin.bak-*(N)); check "install backs up a tool that is not its own, twice a day too" sh -c "[ ${#baks} = 2 ] && grep -q 'mine 1' '${baks[1]}/send.sh' && grep -q 'mine 2' '${baks[2]}/send.sh' && grep -q 'agent-prism wrapper' '$rec/bin/send.sh'"
+print '# note\nOTHER=1' >> "$conf"; run "$root/install.sh" "$rec" --proxy 'http://u:p a@proxy.test:1' --runtime herdr-core
+check "install changes one key and keeps the rest" sh -c "grep -qx OTHER=1 '$conf' && grep -qx '# note' '$conf' && grep -qx AGENT_PRISM_RUNTIME=herdr-core '$conf' && [ \$(grep -c PROXY '$conf') = 1 ]"
+check "a proxy with a space is read back whole" test "$(python3 "$root/lib/prism_config.py" records; PYTHONPATH="$root/lib" python3 -c 'import prism_config; print(prism_config.proxy())')" = "${rec:A}
+http://u:p a@proxy.test:1"
+run "$rec/bin/doctor.py" || true
+check "doctor names an unknown key" grep -q 'note  config .*unknown key OTHER' "$tmp/out"
+print '# agent-prism wrapper, old' > "$rec/bin/status.sh"; print '# agent-prism wrapper, old' > "$rec/bin/gone.sh"
+if run "$rec/bin/doctor.py"; then bad "doctor: wrappers that are out of date"; else
+  check "doctor: wrappers that are out of date" sh -c "grep -q 'FAIL  bin/ wrappers .*outdated.*: status.sh' '$tmp/out' && grep -q 'gone.sh runs a tool that is gone' '$tmp/out' && grep -q 'fix: .*install.sh .*my-router' '$tmp/out'"; fi
+if AGENT_PRISM_PROXY=http://proxy.example:3128 run "$rec/bin/doctor.py"; then bad "doctor: the example proxy"; else check "doctor: the example proxy" grep -q 'FAIL  proxy .*environment.*example' "$tmp/out"; fi
+if AGENT_PRISM_RUNTIME=herdr run "$rec/bin/doctor.py"; then bad "doctor: an unknown runtime"; else check "doctor: an unknown runtime" grep -q 'FAIL  runtime .*unknown runtime' "$tmp/out"; fi
+if PATH=/usr/bin:/bin run "$rec/bin/doctor.py"; then bad "doctor: no hc, no claude"; else check "doctor: no hc, no claude" sh -c "grep -q 'FAIL  hc .*not on PATH' '$tmp/out' && grep -q 'FAIL  claude' '$tmp/out' && grep -q 'note  codex' '$tmp/out'"; fi
+FAKE_HC_VERSION=0.1.9 run "$rec/bin/doctor.py" || true
+check "doctor notes an older hc" grep -q 'note  hc version .*0.1.9; .*0.1.23' "$tmp/out"
+# the board, with a stand-in for the Herdr app
+mkdir -p "$XDG_CONFIG_HOME/herdr-app/mods"; print '#!/bin/sh' > "$tmp/path/herdr-app"; chmod 755 "$tmp/path/herdr-app"
+export HERDR_APP_HOME="$XDG_CONFIG_HOME/herdr-app"
+run "$root/install.sh" "$rec" --board
+check "install --board installs the mods and the wrappers" sh -c "test -f '$HERDR_APP_HOME/mods/agent-prism-board/board-data.py' -a -x '$rec/board/open.sh' && grep -q 'board/ wrappers .*current' '$tmp/out'"
+if AGENT_PRISM_RUNTIME=herdr run "$rec/board/open.sh" t1; then bad "board/open.sh refuses another runtime"; else check "board/open.sh refuses another runtime" grep -q 'unknown runtime' "$tmp/out"; fi
 
 print "\n$fails failed"
 (( fails == 0 ))

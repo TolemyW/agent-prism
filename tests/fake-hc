@@ -3,7 +3,7 @@
 
 State: JSON file $FAKE_HC_STATE, {"terminals": {address: {...hc get fields..., "screen_text": "..."}}}.
 Every call is appended to $FAKE_HC_LOG, one line each.
-Supports: ls, get, read, send, keys, wait, kill, rm, run, label.
+Supports: ls, get, read, send, keys, wait, kill, rm, run, label, --version ($FAKE_HC_VERSION).
 """
 import json
 import os
@@ -13,6 +13,9 @@ state_path, log_path = os.environ["FAKE_HC_STATE"], os.environ["FAKE_HC_LOG"]
 args = sys.argv[1:]
 with open(log_path, "a") as f:
     f.write(" ".join(args) + "\n")
+if args == ["--version"]:
+    print("hc " + os.environ.get("FAKE_HC_VERSION", "0.1.23"))
+    sys.exit()
 db = json.load(open(state_path))
 ts = db["terminals"]
 
@@ -27,7 +30,8 @@ def find(ref, live_only=True):
             return t
     if ref in ts:
         return ts[ref]
-    sys.exit("fake-hc: no terminal " + ref)
+    print(json.dumps({"error": {"kind": "not_found", "message": "no terminal \"%s\"" % ref}}), file=sys.stderr)
+    sys.exit(3)
 
 
 def opt(name):

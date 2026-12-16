@@ -18,6 +18,7 @@ bin/status.sh        列出所有 router 派出的终端
 bin/tlog.py          往 task.md 的「时间线」末尾插一行
 bin/resume.py        把 router 的 agent 接回到本终端名下（claude --resume）
 bin/compact.py       给一个 agent 执行 /compact，报告前后的 ctx
+bin/doctor.py        检查安装、运行时、代理，只读
 board/open.sh        在本终端右边打开任务看板（close.sh 关掉）
 ```
 
@@ -93,6 +94,7 @@ hc 终端都打标签 `router=1`、`task=<name>`、`thread=<slug>`，用来区�
 
 ### 8. 踩过的坑
 
+- **工具报错、`hc` 连不上、刚更新过 agent-prism**：先跑 `bin/doctor.py`，它只读，每个 `FAIL` 都写了怎么修。
 - **HTTP 403**：`hc run` 不经过交互式 shell，`~/.zshrc` 里的代理不生效；代理要写进 agent-prism 的配置（`AGENT_PRISM_PROXY`），由 `dispatch.sh` 显式带上。
 - **判断是否在 Herdr Core 里**：看 `HC_TERMINAL_ID` 和 `hc ls`，不看别的工具的环境变量。
 - **斜杠命令发不进去**：`hc send` 是粘贴，粘贴进 Claude Code 的 `/compact` 会被当成普通消息。要逐键输入（`bin/compact.py` 就是这么做的）。worker 状态是 `done` 时，`hc send --if idle` 会被拒，要去掉 `--if`。
@@ -100,7 +102,9 @@ hc 终端都打标签 `router=1`、`task=<name>`、`thread=<slug>`，用来区�
 
 ---
 
-## 二、Herdr Core（`hc`）
+## 二、运行时：Herdr Core（`hc`）
+
+`bin/` 的工具按 agent-prism 的配置 `AGENT_PRISM_RUNTIME` 找运行时，现在只有 Herdr Core 一种。本文件里直接写 `hc` 的地方都以它为准。
 
 让程序和编码 agent 跑在常驻终端里，可以列出、读取、发送输入、等待。本会话自己就跑在它的一个终端里（环境变量 `HC_TERMINAL_ID`）。
 

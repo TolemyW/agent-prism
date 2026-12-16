@@ -1,11 +1,15 @@
-"""Configuration for the Python tools; the same rules as lib/config.zsh.
+"""Settings. The zsh tools ask this file too (lib/config.zsh), so the rules are here only.
 
 Each value comes from the environment first, then the config file, then a default.
 Config file: $AGENT_PRISM_CONFIG, else ${XDG_CONFIG_HOME:-~/.config}/agent-prism/config,
-lines of KEY=value.
+lines of KEY=value (no spaces around =, # starts a comment line).
 """
 import os
 import shlex
+import sys
+
+KEYS = ("AGENT_PRISM_RECORDS", "AGENT_PRISM_RUNTIME", "AGENT_PRISM_PROXY", "AGENT_PRISM_BOARD_HIDE")
+DEFAULT_RUNTIME = "herdr-core"
 
 
 def config_path():
@@ -15,7 +19,7 @@ def config_path():
     return os.path.join(base, "agent-prism", "config")
 
 
-def _file_values():
+def file_values():
     values = {}
     try:
         with open(config_path(), encoding="utf-8") as f:
@@ -40,7 +44,7 @@ def value(key, default=""):
     """A setting: the environment (even when empty), else the config file, else default."""
     if key in os.environ:
         return os.environ[key]
-    return _file_values().get(key, default)
+    return file_values().get(key, default)
 
 
 def proxy():
@@ -50,12 +54,31 @@ def proxy():
 
 def records():
     """Records directory, or None when not configured."""
-    path = os.environ.get("AGENT_PRISM_RECORDS") or _file_values().get("AGENT_PRISM_RECORDS")
+    path = os.environ.get("AGENT_PRISM_RECORDS") or file_values().get("AGENT_PRISM_RECORDS")
     if not path and os.path.isfile("TASKS.md"):
         path = os.getcwd()
     return os.path.realpath(os.path.expanduser(path)) if path else None
 
 
-def launch_env(url, name):
-    """The `env ...` prefix for a launched agent: the proxy, and its task name for bash-screen."""
-    return ["env"] + (["http_proxy=" + url, "https_proxy=" + url] if url else []) + ["BASH_SCREEN_AGENT=" + name]
+def runtime():
+    """The runtime's key; an empty value means the default."""
+    return (os.environ.get("AGENT_PRISM_RUNTIME") or file_values().get("AGENT_PRISM_RUNTIME")
+            or DEFAULT_RUNTIME)
+
+
+def source(key):
+    """Where a setting comes from: `environment`, `config file` or `default`."""
+    empty_counts = key == "AGENT_PRISM_PROXY"
+    if os.environ.get(key) or (empty_counts and key in os.environ):
+        return "environment"
+    return "config file" if file_values().get(key) else "default"
+
+
+if __name__ == "__main__":  # prism_config.py records
+    path = records()
+    if not path:
+        sys.exit("agent-prism: no records directory. Set AGENT_PRISM_RECORDS, add it to %s, "
+                 "or run from a directory with TASKS.md." % config_path())
+    if not os.path.isdir(path):
+        sys.exit("agent-prism: records directory not found: " + path)
+    print(path)

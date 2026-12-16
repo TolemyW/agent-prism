@@ -6,6 +6,7 @@
 # when set (a records directory's own board/open.sh sets it), else the board reads
 # the agent-prism config.
 set -eu
+python3 "$(cd "$(dirname "$0")" && pwd -P)/../lib/prism_runtime.py" need board >/dev/null
 terminal=${1:-${HC_TERMINAL_ID:-}}
 if [ -z "$terminal" ]; then
   echo "usage: open.sh <terminal>   (not inside an hc terminal)" >&2

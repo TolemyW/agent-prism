@@ -26,12 +26,10 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+import prism_runtime  # noqa: E402
+
 BOARD_PANES = "agent-prism-board.panes"
-
-
-def hc(*args):
-    r = subprocess.run(["hc", *args], capture_output=True, text=True)
-    return r.returncode, r.stdout, r.stderr.strip()
 
 
 def bash_screen(host, *args):
@@ -82,22 +80,18 @@ def main():
     if not session:
         sys.exit("screen-stop: give <host>/<session>")
 
-    rc, out, err = hc("ls", "--label", "screen=" + label, "--json")
-    if rc != 0:
-        sys.exit("screen-stop: hc ls: " + (err or out.strip()))
-    carriers = [t["address"] for t in json.loads(out)["terminals"] if "/" not in t["address"]]
+    rt = prism_runtime.load().need("screen-stop.py")
+    carriers = [t["address"] for t in rt.find({"screen": label}) if "/" not in t["address"]]
     stop = ["stop"] + (["--forget"] if a.forget else [])
     if a.dry_run:
         for addr in carriers:
-            print("would run: hc label %s screen=" % addr)
+            print("would run: " + rt.would_run(lambda: rt.set_label(addr, "screen", ""))[0])
         print("would wait for the board to drop %s, then run: bash-screen%s --session %s %s"
               % (label, " --host " + host if host else "", session, " ".join(stop)))
         return 0
 
     for addr in carriers:
-        rc, out, err = hc("label", addr, "screen=")
-        if rc != 0:
-            sys.exit("screen-stop: hc label %s: %s" % (addr, err or out.strip()))
+        rt.set_label(addr, "screen", "")
         print("label removed: %s screen=%s" % (addr, label))
 
     deadline = time.time() + a.wait
@@ -126,4 +120,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except prism_runtime.Problem as problem:
+        sys.exit("screen-stop: %s" % problem)

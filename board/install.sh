@@ -7,6 +7,7 @@
 #   not depend on where this repository lives.
 # - Mods from before the rename (router-board, router-board-preview, router-board-frame):
 #   their open board is closed first (`herdr-app do router-board.close`), then they are removed.
+# - Only with a runtime whose terminals the Herdr app can show (AGENT_PRISM_RUNTIME).
 # A screen row is shown by bash-screen's own mod, which bash-screen's Herdr setup installs.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,7 +17,9 @@ dry=0
 [ "${1:-}" = --dry-run ] && dry=1
 do_() { if [ $dry = 1 ]; then echo "would: $*"; else "$@"; fi; }
 
-[ -d "$home/mods" ] || { echo "No Herdr app folder at $home." >&2; exit 1; }
+python3 "$prism/lib/prism_runtime.py" need board >/dev/null
+[ -d "$home/mods" ] || { echo "No Herdr app folder at $home. Install the Herdr app (https://herdr.dev) and open it once." >&2; exit 1; }
+command -v herdr-app >/dev/null || { echo "herdr-app is not on PATH; it comes with the Herdr app." >&2; exit 1; }
 [ -f "$home/mods/bash-screen/main.js" ] || echo "Note: the bash-screen mod is not installed; screen rows will show nothing under the board." >&2
 
 if [ -d "$home/mods/router-board" ]; then

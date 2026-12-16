@@ -5,9 +5,12 @@
 # 没配时，脚本用当前目录（当前目录里要有 TASKS.md）。
 AGENT_PRISM_RECORDS=~/my-router
 
+# 运行时：agent 的终端由谁来跑，见 docs/runtimes.md。不写就是 herdr-core（命令 hc）。
+# AGENT_PRISM_RUNTIME=herdr-core
+
 # 派出的 agent 用的代理（hc run 不经过交互式 shell，~/.zshrc 里的代理带不过去）。
-# 留空或删掉这一行 = 不加代理。
-AGENT_PRISM_PROXY=http://proxy.example:3128
+# 不写或留空 = 不加代理。下面是示例地址，换成你自己的再去掉 #。
+# AGENT_PRISM_PROXY=http://proxy.example:3128
 
 # 看板上不列的任务名，逗号分隔（比如正在改看板的那个 agent）。
 AGENT_PRISM_BOARD_HIDE=

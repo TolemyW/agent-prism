@@ -1,5 +1,7 @@
 # 任务看板（Herdr 应用插件）
 
+只支持 Herdr：看板是 Herdr 应用的插件，显示的是 Herdr Core（`hc`）的终端。`AGENT_PRISM_RUNTIME` 是别的运行时，`install.sh` 和 `open.sh` 会报错并停下（原因见 `docs/runtimes.md`）。
+
 放在 router 终端右侧的两个窗格：
 
 - **上：任务看板**（插件 `agent-prism-board`），每 3 秒刷新。分两级：
@@ -45,7 +47,7 @@ board/uninstall.sh          # 关掉看板并删掉插件；bash-screen 自己�
 
 - `install.sh` 把 `board-data.py` 和 `lib/prism_config.py` 一起复制进 `agent-prism-board` 插件目录，装好的插件不依赖本仓库放在哪；改了 `board/` 或 `lib/prism_config.py` 要重跑。
 - 改名前的旧插件（`router-board`、`router-board-preview`、`router-board-frame`）：`install.sh` 先关掉旧看板，再删掉它们。旧的共享状态键（`router-board.*`）留在 `shared.json` 里，不影响使用。
-- 记录目录里的用法：根目录 `install.sh <记录目录> --board` 会装插件，并在 `<记录目录>/board/` 放 `open.sh`、`close.sh` 两个薄包装（原来的 `board/` 先整个改名成 `board.bak-<日期>/`）。在 router 的 Claude Code 里：`! <记录目录>/board/open.sh`。
+- 记录目录里的用法：根目录 `install.sh <记录目录> --board` 会装插件，并在 `<记录目录>/board/` 放 `open.sh`、`close.sh` 两个薄包装（原来有同名的别的文件时，`board/` 先整个改名成 `board.bak-<日期>/`）。在 router 的 Claude Code 里：`! <记录目录>/board/open.sh`。
 - 需要 bash-screen 的插件 `bash-screen` 已装进应用（bash-screen 的 Herdr 应用安装会装上），否则屏幕行下面什么也没有。
 
 **记录目录从哪来**：`open.sh` 把 `$AGENT_PRISM_RECORDS`（记录目录里的包装会设好）作为插件属性 `records` 传给看板；看板把它作为参数交给 `board-data.py`；没有这个属性时，`board-data.py` 读 agent-prism 的配置文件。应用里执行的程序不一定继承 shell 的环境变量，所以配置文件这一层是必要的。

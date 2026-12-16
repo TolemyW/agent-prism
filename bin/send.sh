@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Send a follow-up to a worker and log it in its task record.
 # usage: bin/send.sh <name> <message-file> [--force-busy]
-# Records come from $AGENT_PRISM_RECORDS (see lib/config.zsh).
+# Records come from $AGENT_PRISM_RECORDS (see lib/prism_config.py).
 set -eu
 source "${0:A:h:h}/lib/config.zsh"
 name=${1:?name}; msg=${2:?message file}; busy=0
@@ -10,8 +10,10 @@ prism_need_records
 rec="$PRISM_RECORDS/tasks/$name"
 [[ -d $rec ]] || { echo "no task record: $rec" >&2; exit 2; }
 [[ -s $msg ]] || { echo "empty or missing message: $msg" >&2; exit 2; }
-state=$(hc get "$name" 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);print((d.get("status") or {}).get("state",""))') \
-  || { echo "no live terminal named $name" >&2; exit 1; }
+$prism_rt need send.sh >/dev/null
+rc=0; state=$($prism_rt state "$name") || rc=$?
+(( rc != 1 )) || { echo "no live terminal named $name" >&2; exit 1; }
+(( rc == 0 )) || exit $rc
 case $state in
   blocked) echo "$name is blocked on a dialog: read it and ask the user, do not type into it" >&2; exit 1 ;;
   working) (( busy )) || { echo "$name is working; wait for it, or pass --force-busy to queue the message" >&2; exit 1; } ;;
@@ -19,6 +21,6 @@ esac
 p=("$rec"/prompt-*.md(N)); n=$(( ${#p} + 1 ))
 f="prompt-$(printf %02d $n).md"
 cp "$msg" "$rec/$f"
-hc send "$name" "$(<"$msg")" --json
+$prism_rt send "$name" "$(<"$msg")"
 # Insert the log line at the end of the 时间线 section (before the next "## " heading), not at end of file.
 python3 "$PRISM_BIN/tlog.py" "$rec/task.md" "- $(date '+%Y-%m-%d %H:%M') 追加指令（$f）"

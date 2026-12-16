@@ -48,15 +48,6 @@ def check_runtime():
     yield from rt.check()
 
 
-def checkout(records):
-    """Where install.sh is run from: the checkout the version in use came from, else this one."""
-    for root in (prism_version.linked(records) or "", prism_install.PRISM):
-        source = (prism_version.info(root) or {}).get("source") if root else None
-        if source and os.path.isdir(source):
-            return source
-    return prism_install.PRISM
-
-
 def check_version(records, install):
     """The version in use, how it compares with the checkout, and the one to go back to."""
     used = prism_version.linked(records)
@@ -73,7 +64,7 @@ def check_version(records, install):
     else:
         yield "ok", "version", "%s, installed %s" % (what["id"], what.get("installed")), None
     level, text = prism_version.distance(what)
-    yield level, "checkout", text, (install + "   (installs its last commit)") if "newer" in text or "changed" in text else None
+    yield level, "checkout", text, (install + "   (installs its last commit)") if ("newer" in text or "changed" in text) and "lacks" not in text else None
     before = prism_version.linked(records, prism_version.BEFORE)
     if before and os.path.isdir(before):
         yield "ok", "version before", "%s (%s --back)" % (os.path.basename(before), install), None
@@ -103,7 +94,7 @@ def check_records(records):
     if not records:
         yield "fail", "records", "no records directory", "install.sh <records-dir> --init"
         return
-    install = "%s %s" % (tilde(os.path.join(checkout(records), "install.sh")), tilde(records))
+    install = "%s %s" % (tilde(os.path.join(prism_version.checkout(prism_version.linked(records) or prism_install.PRISM), "install.sh")), tilde(records))
     if not os.path.isdir(records):
         yield "fail", "records", "%s does not exist" % tilde(records), install + " --init"
         return

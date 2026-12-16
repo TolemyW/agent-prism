@@ -318,7 +318,7 @@ export default class Board extends View {
       } catch (e) {
         error = String(e?.message ?? e);
       }
-      tasks = [...tasks].sort((a, b) => rank(a) - rank(b) || (b.since_ms ?? 0) - (a.since_ms ?? 0));
+      tasks = ordered(tasks);
       const changed = JSON.stringify([tasks, screens]) !== JSON.stringify([this.tasks, this.screens])
         || error !== this.error;
       this.tasks = tasks;
@@ -483,12 +483,16 @@ export default class Board extends View {
       .when(!s.needs, (el) => el.text_color(color))
       .when(task.state === "running", (el) => el.loop("opacity", { from: 0.45, to: 1, period: 1200 }))
       .child(s.label);
+    // The thread says which project this is, so it comes first and is never cut. When the
+    // row is too narrow, address and turn go first, then time and context, then the name.
+    const thread = task.thread || task.name;
+    const where = [`terminal ${task.address}`, task.turn != null ? `turn ${task.turn}` : null].filter(Boolean).join(" · ");
     return this.frame(v_flex().h(AGENT_ROW).justify_center().gap(2), `agent-${task.address}`, "agent", selected, t,
       () => this.select({ kind: "agent", task }))
       .child(h_flex().gap(8).items_center().text_size(12)
         .child(pill)
-        .child(div().flex_none().text_color(t.foreground).when(s.needs, (el) => el.font_semibold()).child(task.name))
-        .child(div().flex_none().text_color(t.dim).child(`agent · terminal ${task.address}`))
+        .child(div().flex_none().text_color(t.foreground).when(s.needs, (el) => el.font_semibold()).child(thread))
+        .when(thread !== task.name, (el) => el.child(div().flex_shrink(1).min_w(0).truncate().text_color(t.muted).child(task.name)))
         .child(div().id(`operate-${task.address}`).flex_none().px(6).rounded(4).text_size(11)
           .border(1).border_color(kindColor("agent", t)).text_color(kindColor("agent", t))
           .hover((st) => st.bg(t.raised))
@@ -499,10 +503,9 @@ export default class Board extends View {
             cx.notify();
           })
           .child("operate ↗"))
-        .child(div().flex_1().truncate().text_color(t.dim).child(task.thread ? `thread ${task.thread}` : ""))
-        .child(div().flex_none().text_color(t.dim).child(task.turn != null ? `turn ${task.turn}` : ""))
-        .child(div().flex_none().w(72).text_color(task.state === "running" ? t.working : t.dim).child(time))
-        .child(div().flex_none().w(40).text_color(ctxColor(task.ctx, t)).child(task.ctx != null ? `${task.ctx}%` : "")))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(where))
+        .child(div().flex_shrink(1000).min_w(0).w(72).truncate().text_color(task.state === "running" ? t.working : t.dim).child(time))
+        .child(div().flex_shrink(1000).min_w(0).w(40).truncate().text_color(ctxColor(task.ctx, t)).child(task.ctx != null ? `${task.ctx}%` : "")))
       .child(div().pl(INDENT).text_size(12).truncate()
         .text_color(task.state === "running" ? t.muted : t.dim).child(second));
   }
@@ -582,6 +585,18 @@ export default class Board extends View {
 
 function rank(task) {
   return (STATES[task.state] ?? STATES.ended).rank;
+}
+
+// Tasks of one thread together; threads, and the tasks in each, by who needs the person
+// most, then by what changed last.
+function ordered(tasks) {
+  const first = (a, b) => rank(a) - rank(b) || (b.since_ms ?? 0) - (a.since_ms ?? 0);
+  const threads = new Map();
+  for (const task of [...tasks].sort(first)) {
+    const key = task.thread || task.name;
+    threads.set(key, [...(threads.get(key) ?? []), task]);
+  }
+  return [...threads.values()].flat(); // a Map keeps the order in which its keys came
 }
 
 function ctxColor(ctx, t) {

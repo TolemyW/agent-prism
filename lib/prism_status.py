@@ -46,12 +46,15 @@ def main():
     facts = {f["name"]: f for f in facts}
     if not rows:
         print("no router terminals")
+    w = [max([14, *(len(x) for x in column)]) for column in (
+        [t["labels"].get("thread", "-") for t in rows] + [f["thread"] for f in facts.values() if not f["archived"]],
+        [t["name"] or "-" for t in rows] + [n for n, f in facts.items() if not f["archived"]])]
     seen = set()
     for t in rows:
         name = t["labels"].get("task") or t["name"]
         seen.add(name)
-        print("%-22s %-14s %-6s %-8s %-7s %s" % (
-            t["name"] or "-", t["labels"].get("thread", "-"), t["address"],
+        print("%-*s %-*s %-6s %-8s %-7s %s" % (
+            w[0], t["labels"].get("thread", "-"), w[1], t["name"] or "-", t["address"],
             t["state"] or ("live" if t["live"] else "ended"), "turn %s" % t["turn"], (t["msg"] or "")[:70]))
         if name in facts:
             under(records, facts[name], t["session"])
@@ -59,8 +62,8 @@ def main():
             print("    no task record")
     for f in facts.values():
         if f["name"] not in seen and not f["archived"] and f["status"] in ("running", "waiting-user"):
-            print("%-22s %-14s %-6s %s, but it has no terminal (bin/resume.py %s brings it back)"
-                  % (f["name"], f["thread"], "-", f["status"], f["name"]))
+            print("%-*s %-*s %-6s %s, but it has no terminal (bin/resume.py %s brings it back)"
+                  % (w[0], f["thread"], w[1], f["name"], "-", f["status"], f["name"]))
     for p in problems:
         print("broken record: " + p)
 

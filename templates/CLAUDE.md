@@ -55,7 +55,7 @@ Every terminal the router starts is labelled `router=1`, `task=<name>` and `thre
 
 ### 1.3 Following and waiting
 
-- `bin/status.sh` prints one line per router terminal: name, thread, address, state, turn, current activity.
+- `bin/status.sh` prints one line per router terminal: thread, name, address, state, turn, current activity.
 - The user may type into an agent's terminal directly. `bin/status.sh` shows such words. Read them all with `bin/task.py said <name>`, write what matters into the Timeline, update the facts, then run `bin/task.py said <name> --noted`.
 - When an agent finishes a turn, gets stuck or fails, hc types an `<hc>` note into this session. That is the main way the router wakes up.
 - To wait actively, run `hc wait <name> --timeout 900` in the background; for several agents at once, a single `hc wait --children any`. Do not poll with sleep.

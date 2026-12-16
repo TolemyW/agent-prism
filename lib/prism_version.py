@@ -78,11 +78,9 @@ def describe(source):
     if not commit:
         return {"id": "files-" + fingerprint(source)[:8], "source": source}, 0
     day = git(source, "show", "-s", "--format=%cs", commit)
-    common = os.path.realpath(os.path.join(source, git(source, "rev-parse", "--git-common-dir")))
-    main = os.path.dirname(common) if os.path.basename(common) == ".git" else source  # from a linked worktree: its main one
     changes = git(source, "status", "--porcelain", "--", *PARTS) or ""
     return ({"id": "%s-%s" % (day, commit[:7]), "commit": commit, "subject": git(source, "show", "-s", "--format=%s", commit),
-             "source": main}, len(changes.splitlines()))
+             "source": source}, len(changes.splitlines()))
 
 
 def make(source, what):
@@ -144,6 +142,20 @@ def use(records, target):
     if old:
         link(records, BEFORE, old)
     link(records, IN_USE, target)
+
+
+def checkout(root):
+    """Where to run install.sh to get this version or a newer one: the checkout it came from, else
+    the version itself. Not a checkout that lacks its commit: that would install an older one."""
+    what = info(root)
+    if not what:
+        return root
+    source = what.get("source") or ""
+    if not os.path.isfile(os.path.join(source, "install.sh")):
+        return root
+    if what.get("commit") and git(source, "merge-base", "--is-ancestor", what["commit"], "HEAD") is None:
+        return root
+    return source
 
 
 def distance(what):

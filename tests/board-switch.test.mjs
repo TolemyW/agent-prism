@@ -58,7 +58,7 @@ function makeApp({ listDelayTicks = 2 } = {}) {
   return app;
 }
 
-function loadBoard(app) {
+function loadBoard(app, kit = {}) {
   const herdr = {
     exec: async () => ({ stdout: "{}", stderr: "", code: 0 }), theme: () => ({}), appHome: () => "/app",
     props: () => ({}), checking: () => false, nextCommand: () => new Promise(() => {}),
@@ -69,10 +69,11 @@ function loadBoard(app) {
   class View {}
   const body = boardSrc
     .replace(/^import .*$/gm, "")
-    .replace("export default class Board", "class Board") + "\nreturn Board;";
-  const Board = new Function("View", "div", "v_flex", "h_flex", ...Object.keys(herdr), body)(
-    View, () => ({}), () => ({}), () => ({}), ...Object.values(herdr));
+    .replace("export default class Board", "class Board") + "\nreturn { Board, ordered };";
+  const { Board, ordered } = new Function("View", "div", "v_flex", "h_flex", ...Object.keys(herdr), body)(
+    View, kit.div ?? (() => ({})), kit.v_flex ?? (() => ({})), kit.h_flex ?? (() => ({})), ...Object.values(herdr));
   const board = new Board();
+  board.ordered = ordered;
   const cx = { focus_handle: () => ({ focus() {} }), timer: { every(ms, fn) { app.timers.push([ms, fn]); }, after() {} }, spawn() {}, notify() {} };
   board.init({}, cx);
   return board;
@@ -358,6 +359,80 @@ scenario("zoom: focus moved by the person, or the tab hidden, is left alone", {}
   run(3);
   assert.ok(!app.calls.slice(before).some(([n]) => n === "pane.focus"), "focused a pane in a hidden tab");
 });
+
+// ---- the agent row, wide and narrow: elements that remember their styles, and the part of
+// flex layout the row uses. The app's own layout is not run here; a character counts 7 px.
+const element = (kind) => {
+  const el = { kind, style: {}, children: [] };
+  return new Proxy(el, { get: (o, k, self) => k in o ? o[k]
+    : k === "child" ? (c) => { o.children.push(c); return self; }
+    : k === "when" ? (on, f) => on ? f(self) : self
+    : (...a) => { o.style[k] = a[0] ?? true; return self; } });
+};
+const kit = { div: () => element("div"), v_flex: () => element("v"), h_flex: () => element("h") };
+const textOf = (el) => el.children.map((c) => typeof c === "string" ? c : textOf(c)).join("");
+function layout(line, width) {
+  const items = line.children.map((el) => {
+    const s = el.style, text = textOf(el);
+    const natural = s.w ?? text.length * 7 + (s.px ?? 0) * 2;
+    const item = { text, natural, size: s.flex_1 ? 0 : natural, grow: s.flex_1 ? 1 : 0,
+      shrink: s.flex_none ? 0 : (s.flex_shrink ?? 1), min: s.truncate || s.min_w === 0 ? 0 : natural };
+    item.base = item.size;
+    return item;
+  });
+  const free = () => width - (line.style.gap ?? 0) * (items.length - 1) - items.reduce((n, i) => n + i.size, 0);
+  if (free() > 0) for (const i of items) i.size += i.grow ? free() : 0;
+  for (let n = 0; n < 20 && free() < -0.01; n++) {
+    const open = items.filter((i) => i.shrink && i.size > i.min);
+    const weight = open.reduce((n, i) => n + i.shrink * i.base, 0);
+    if (!weight) break;
+    const over = -free();
+    for (const i of open) i.size = Math.max(i.min, i.size - over * i.shrink * i.base / weight);
+  }
+  return { items, over: Math.max(0, -free()) };
+}
+const row = (task, width) => {
+  const app = makeApp();
+  const board = loadBoard(app, kit);
+  const line = board.agentRow({ address: "t5", state: "waiting", turn: 7, ctx: 41, since_ms: Date.now() - 60000, ...task }, false, {}).children[0];
+  const { items, over } = layout(line, width);
+  const at = (text) => items.find((i) => i.text === text);
+  return { items, over, texts: items.map((i) => i.text), at, cut: (text) => at(text).size < at(text).natural - 0.5 };
+};
+const site = { thread: "website-redesign", name: "checkout-form" };
+const WHERE = "terminal t5 · turn 7";
+
+{
+  const r = row(site, 700);
+  assert.deepEqual(r.texts, ["waiting", "website-redesign", "checkout-form", "operate ↗", WHERE, "1m ago", "41%"]);
+  for (const text of r.texts) assert.ok(!r.cut(text), `cut in a wide board: ${text}`);
+  console.log("ok    wide board: thread, then task, and nothing is cut");
+}
+{
+  const r = row(site, 500);
+  assert.ok(r.cut(WHERE));
+  for (const text of ["website-redesign", "checkout-form", "1m ago", "41%"]) assert.ok(!r.cut(text), `cut too early: ${text}`);
+  console.log("ok    narrower board: address and turn are cut first");
+}
+{
+  const r = row(site, 340);
+  assert.ok(r.at(WHERE).size === 0 && r.at("1m ago").size < 5 && r.cut("checkout-form"));
+  assert.ok(r.at("checkout-form").size > 10 && !r.cut("website-redesign") && r.over === 0);
+  console.log("ok    narrow board: then time, context and the task; the thread is whole");
+}
+{
+  const texts = (task) => row(task, 700).texts.slice(1, 3);
+  assert.deepEqual(texts({ thread: "website", name: "website" }), ["website", "operate ↗"]);
+  assert.deepEqual(texts({ thread: null, name: "website" }), ["website", "operate ↗"]);
+  console.log("ok    a task named like its thread, or without one, shows one name");
+}
+{
+  const { ordered } = loadBoard(makeApp());
+  const tasks = [["a1", "a", "running", 9], ["b1", "b", "done", 8], ["c1", "c", "running", 7], ["b2", "b", "waiting", 1],
+    ["a2", "a", "unread", 2], ["d1", null, "blocked", 0]].map(([name, thread, state, since_ms]) => ({ name, thread, state, since_ms }));
+  assert.deepEqual(ordered(tasks).map((x) => x.name), ["d1", "b2", "b1", "a2", "a1", "c1"]);
+  console.log("ok    threads stay together, those that need the person first");
+}
 
 // ---- both mods use the same selection key
 const key = (src) => src.match(/const SELECTED = "([^"]+)"/)[1];

@@ -163,9 +163,9 @@ check "status shows what did not come from the router" sh -c "grep -q 'told it d
 run "$root/bin/task.py" said chat --noted; run "$root/bin/status.sh"
 check "status is quiet once it is noted" sh -c "! grep -q directly '$tmp/out'"
 record lost; run "$root/bin/status.sh"
-check "status names an open task without a terminal" grep -q '^lost .*no terminal' "$tmp/out"
+check "status names an open task without a terminal" grep -q '^demo  *lost .*no terminal' "$tmp/out"
 print '{' > "$tmp/records/tasks/lost/task.json"; run "$root/bin/status.sh"
-check "a broken record is named and the others still show" sh -c "grep -q '^chat' '$tmp/out' && grep -q 'broken record: .*lost/task.json' '$tmp/out'"
+check "a broken record is named and the others still show" sh -c "grep -q '^demo  *chat ' '$tmp/out' && grep -q 'broken record: .*lost/task.json' '$tmp/out'"
 cp "$tmp/records/TASKS.md" "$tmp/before.md"
 if run "$root/bin/task.py" set chat --result x; then bad "TASKS.md is not made from broken records"; else check "TASKS.md is not made from broken records" cmp -s "$tmp/before.md" "$tmp/records/TASKS.md"; fi
 fresh; record a; print '# Mine\n\nkeep this' > "$tmp/x"; cat "$tmp/records/TASKS.md" >> "$tmp/x"; print 'and this' >> "$tmp/x"; cp "$tmp/x" "$tmp/records/TASKS.md"
@@ -360,6 +360,16 @@ print '#!/bin/sh\necho new' > "$root/bin/new.sh"; chmod 755 "$root/bin/new.sh"; 
 run "$rec/bin/doctor.py"; check "doctor: newer commits in the checkout" grep -q 'note  checkout .*1 newer commit$' "$tmp/out"
 run "$root/install.sh" "$rec"; two=$(used)
 check "upgrading switches, and adds a new tool" sh -c "[ '$two' != '$one' ] && [ \$('$rec/bin/new.sh') = new ]"
+print 'mine' > "$rec/bin/send.sh.x"; print '# agent-prism wrapper, old' > "$rec/bin/send.sh"
+fix() { run "$rec/bin/doctor.py"; grep -q "fix: $1/install.sh " "$tmp/out"; }
+t() { print -r -- "${1/#$HOME/~}"; }
+g worktree add -q -b dev "$tmp/dev"; print '# dev' >> "$tmp/dev/bin/status.sh"; git -C "$tmp/dev" -c user.name=t -c user.email=t@example.com commit -qam dev
+check "doctor: the fix is the checkout this version came from" fix "$(t "${root:A}")"
+run "$tmp/dev/install.sh" "$rec"; print '# agent-prism wrapper, old' > "$rec/bin/send.sh"
+check "doctor: also when that is a linked worktree" fix "$(t "${tmp:A}/dev")"
+git -C "$tmp/dev" reset -q --hard HEAD~1
+check "doctor: never a checkout that lacks this version" fix "$(t "$(used)")"
+run "$root/install.sh" "$rec"; rm "$rec/bin/send.sh.x"; ln -sfn "$one" "$rec/bin/.version-before"
 run "$root/install.sh" "$rec" --back --dry-run; check "--back --dry-run changes nothing" test "$(used)" = "$two"
 check "--back works" run "$root/install.sh" "$rec" --back
 check "--back: the version before, without the new tool" sh -c "[ '$(used)' = '$one' ] && [ ! -e '$rec/bin/new.sh' ]"

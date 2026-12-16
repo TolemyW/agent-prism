@@ -56,7 +56,7 @@ If there is no pane below, the board's title bar shows `Open preview`. Selecting
 
 ## What the rows say
 
-An agent row has two lines. The first has its state, name, terminal, thread, turn, time and context use. The second says what it is doing now or, when it is not running, its latest result: the result in `TASKS.md`.
+An agent row has two lines. The first has its state, thread, name, terminal, turn, time and context use; a name that equals the thread is left out. When the board is narrow, terminal and turn are cut first, then time and context use, then the name, and never the thread. The second says what it is doing now or, when it is not running, its latest result: the result in `TASKS.md`.
 
 | State | When |
 |---|---|
@@ -67,7 +67,7 @@ An agent row has two lines. The first has its state, name, terminal, thread, tur
 | `running` | hc says it is working |
 | `done` | not running, and `TASKS.md` says `done` or `closed` |
 
-The first three need you: they are filled in and come first.
+The first three need you: they are filled in and come first. Tasks of the same thread stay together, at the place of the one that needs you most.
 
 - The turn is the highest `NN` among `tasks/<name>/prompt-NN.md`. hc's own count starts over when it restarts.
 - Context use is the `ctx:NN%` in Claude Code's status line. It turns yellow at 45% and red at 60%.

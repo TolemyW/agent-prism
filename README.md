@@ -2,175 +2,92 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Run many coding agents from one conversation. You bring tasks to a single
-Claude Code session, the **router**. It starts an agent for each task in the
-right project directory, follows it, passes your answers on, and reports back.
+**Talk to one Claude Code session. Let it run all the others.**
 
-agent-prism is the set of tools the router uses:
+![You give one session three jobs; a prism splits them into three agents, each in its own project: one running, one done, one waiting for you.](docs/images/hero.svg)
 
-- **Dispatch**: start a Claude Code or Codex agent in a terminal that stays
-  alive, with its instructions stored and its task recorded.
-- **Follow up**: send the next instruction, refused while the agent is busy or
-  waiting for an approval.
-- **Keep track**: plain Markdown records of every task, instruction and result.
-- **Recover**: bring the agents back with their conversations after a restart.
-- **Watch**: an optional [task board](board/README.md) in the Herdr app.
+You have five agents open in five terminals. One has been waiting for an
+approval since before lunch. One finished a while ago, and you haven't noticed.
+And what exactly did you ask the third one to do?
 
-The terminals are kept alive by a [runtime](docs/runtimes.md). Today that is
-[Herdr Core](https://herdr.dev/core/), the `hc` command.
+agent-prism gives that juggling to an agent. You tell one session, the
+**router**, what you want done. It picks the right project, writes the
+instructions, starts an agent there, and keeps an eye on it. You hear back when
+there is a result to read or a decision to make.
 
-Status: early. It is used daily on macOS; Linux has not been tested.
+## What it feels like
 
-## Quick start
+> **You:** The login test is flaky again. Also, the API docs are out of date.
+>
+> **Router:** Started two agents: `fix-login-test` in `web-app`, and `api-docs` in
+> `api-server`. I'll let you know.
+>
+> *(you get on with something else)*
+>
+> **Router:** `fix-login-test` is done. The test raced against the session
+> cookie; the fix is 6 lines and passed 50 runs in a row. `api-docs` has a
+> question: the old `/v1` pages, delete them or mark them as deprecated?
+>
+> **You:** Mark them.
+>
+> **Router:** Passed on.
 
-You need:
+The router doesn't write code itself. It stays free to talk to you, and its
+memory stays on what you want rather than on test output.
 
-- zsh, and Python 3.9 or later (standard library only)
-- [Herdr Core](https://herdr.dev/core/) (tested with `hc` 0.1.23)
-- [Claude Code](https://code.claude.com/docs), signed in; Codex is optional
+## Why you might like it
+
+- **One place to look.** Ask "how is everything going?" and get one answer, not
+  a tour of your terminal tabs.
+- **Nothing waits unnoticed.** An agent that finishes, gets stuck or needs an
+  approval wakes the router, and the router tells you. Approvals stay yours.
+- **No black boxes.** Every agent is a full Claude Code or Codex session in its
+  own terminal. Open it, watch it, type into it, take over.
+- **It remembers.** Goals, every instruction, your own words and the results are
+  kept in plain Markdown files that you can read, search and put under Git.
+- **It survives a restart.** One command brings your Claude Code agents back with
+  their conversations.
+- **It is small.** A handful of scripts, with no packages to install and no
+  account to create.
+
+**What about Claude Code's own subagents?** They are great for a side job within
+one session. agent-prism is for work that spans projects and days: each agent is
+a session of its own, which you can open, steer, and pick up again tomorrow.
+
+## Try it
+
+You need [Claude Code](https://code.claude.com/docs),
+[Herdr Core](https://herdr.dev/core/), which keeps the agents' terminals alive,
+zsh, and Python 3.9 or later.
 
 ```sh
 git clone https://github.com/TolemyW/agent-prism.git ~/src/agent-prism
 ~/src/agent-prism/install.sh ~/my-router --init
+cd ~/my-router && hc run claude
 ```
 
-`~/my-router` is your **records directory**: the router runs there, and your
-tasks are recorded there. Any name will do; `--init` creates it. If your agents
-reach the network through a proxy, add `--proxy http://<host>:<port>`.
+The installer shows what it writes, then checks that everything works and says
+how to fix what doesn't. After that, just talk to it:
 
-The installer ends with a check. Once nothing says `FAIL`:
+> My projects are in ~/work. Add them to section 4 of CLAUDE.md, then find out why
+> the tests in web-app are so slow.
 
-```sh
-cd ~/my-router       # list your project directories in section 4 of CLAUDE.md
-hc run claude        # start the router, in a Herdr Core terminal
-```
+If your network needs a proxy, add `--proxy http://<host>:<port>` to the second
+line.
 
-Then tell the router what you want done. It has to run inside a Herdr Core
-terminal, because that is how agents wake it when they finish or get stuck.
+## See it all at a glance
 
-## How it works
+There is an optional [task board](board/README.md) for the
+[Herdr app](https://herdr.dev). It sits beside the conversation and lists every
+agent, with the ones that need you on top. Select one to see its terminal live.
 
-The tools and your records live apart. This repository holds the tools. The
-records directory holds what is yours:
+## Learn more
 
-```
-~/my-router/
-  CLAUDE.md              the router's rules; yours to edit
-  TASKS.md               the index: threads, and one row per task
-  tasks/<name>/
-    task.md              facts, goal, timeline, result
-    prompt-01.md ...     every instruction, word for word
-  bin/                   thin wrappers that run the tools from this repository
-```
+- [Guide](docs/guide.md): every command, installation options and settings
+- [Task board](board/README.md)
+- [Runtimes](docs/runtimes.md): how agent-prism talks to Herdr Core, and how to
+  support something else
 
-A task's path from start to end:
-
-1. The router writes a prompt and runs `bin/dispatch.sh`. The agent starts in
-   its project directory, in a terminal of its own that you can open and take
-   over at any time.
-2. When the agent finishes a turn, gets stuck or exits, Herdr Core types a note
-   into the router's terminal.
-3. The router reads the result, records it, and tells you. Your answer goes back
-   through `bin/send.sh`. Approvals are always yours to give.
-
-You can have several records directories on one machine.
-
-## Tools
-
-Run them in the records directory.
-
-| Command | What it does |
-|---|---|
-| `bin/dispatch.sh <name> <project-dir> <prompt-file> --thread <slug> [--kind claude\|codex] [--dry-run]` | Starts an agent and opens its record |
-| `bin/send.sh <name> <message-file> [--force-busy]` | Stores and sends a follow-up; refused while the agent is working or blocked |
-| `bin/status.sh` | Lists the router's agents: state, turn, current activity |
-| `bin/tlog.py <task.md> "<line>"` | Adds a line to a task's timeline |
-| `bin/resume.py [--dry-run] [--parent <t>] [name ...]` | Brings agents back under this terminal with `claude --resume` |
-| `bin/compact.py <name> [--dry-run] [--timeout 900]` | Runs `/compact` in an agent; reports its context use before and after |
-| `bin/screen-stop.py <host>/<session> [--forget] [--dry-run]` | Stops a [bash-screen](https://github.com/TolemyW/bash-screen) session so that it stays stopped |
-| `bin/doctor.py [records-dir]` | Checks the installation; changes nothing |
-
-Each file starts with a full description of what it does and when it refuses.
-
-**resume.py** looks at the newest terminal of each task. One that is idle under
-another terminal is ended and started again here; one that ended because Herdr
-Core restarted is started first, and its old entry removed afterwards. It skips
-agents that are working or blocked, those you ended on purpose, and tasks marked
-`closed`.
-
-**compact.py** does not know whether you have an unfinished draft in the agent's
-input box. If you do, the typed command is added to it.
-
-**screen-stop.py** exists because a bash-screen pane that is still open starts a
-stopped session again within seconds. It makes the board drop the pane first,
-then stops the session and checks that it stayed stopped.
-
-## Installing
-
-```
-install.sh <records-dir> [--init] [--runtime <key>] [--proxy <url>] [--board] [--dry-run]
-```
-
-The installer first works out every file it will write and where each setting
-comes from, prints that, and then writes. `--dry-run` stops after printing.
-Wrong options, a missing Herdr app and the like are found before the first
-write. `install.sh --help` has the details. In short:
-
-- `bin/` in the records directory gets one wrapper per tool. If it holds a file
-  of yours with the same name, the whole `bin/` is copied to `bin.bak-<date>/`
-  first. Other files are left alone.
-- The config file gets `AGENT_PRISM_RECORDS` if it has none. The runtime and the
-  proxy are written only when you pass them.
-- `--init` creates what is missing: the directory, `TASKS.md`, `tasks/` and
-  `CLAUDE.md`. Existing files are kept.
-- `--board` installs the task board in the Herdr app.
-
-It is safe to run again, and only changes what is out of date. Run it after
-updating agent-prism or moving the checkout.
-
-**If something does not work**, run `bin/doctor.py` (or
-`~/src/agent-prism/bin/doctor.py ~/my-router` when the wrappers themselves are
-broken). Each line is `ok`, `note` or `FAIL`, with how to fix it. It never prints
-the proxy's address. It looks for `claude` on the `PATH` of the current shell;
-the agents use that of your login shell.
-
-## Configuration
-
-Each setting is taken from the environment, then the config file, then its
-default. The config file is `~/.config/agent-prism/config` (`$XDG_CONFIG_HOME`
-is respected), or the one `$AGENT_PRISM_CONFIG` names, with one `KEY=value` per
-line. See [templates/config.example](templates/config.example).
-
-| Key | Meaning | Default |
-|---|---|---|
-| `AGENT_PRISM_RECORDS` | The records directory. The wrappers always set it to their own | The current directory, if it has a `TASKS.md` |
-| `AGENT_PRISM_RUNTIME` | The [runtime](docs/runtimes.md) that keeps the agents' terminals alive | `herdr-core`, the only one so far |
-| `AGENT_PRISM_PROXY` | `http_proxy` and `https_proxy` for the agents, which do not read `~/.zshrc`. Empty for none | None |
-| `AGENT_PRISM_BOARD_HIDE` | Tasks the board leaves out, separated by commas | None |
-
-## Development
-
-```
-bin/         the tools
-lib/         what they share: the runtime interface, settings, the installer
-board/       the task board for the Herdr app
-templates/   the router's rules, and the layout of the records
-docs/        runtimes.md, upstream-requests.md
-tests/
-```
-
-```sh
-tests/run.sh                        # the tools, the installer and the doctor
-node tests/board-switch.test.mjs    # the board's pane switching
-```
-
-The tests use a stand-in for `hc`, a throwaway home directory and a simulated
-Herdr app, so they never touch your terminals or settings.
-
-- [docs/runtimes.md](docs/runtimes.md): the runtime interface, and how to add one
-- [docs/upstream-requests.md](docs/upstream-requests.md): limits of Herdr Core and
-  bash-screen that agent-prism works around
-
-Issues and pull requests are welcome in English or Chinese. Code, comments and
-documentation are in English. When you change `README.md`, please update
-`README.zh-CN.md` too, or say in the pull request that it still needs it.
+agent-prism is young. It is used daily on macOS, and has not been tested on Linux
+yet. Bug reports, ideas and pull requests are welcome, in English or Chinese; see
+[Development](docs/guide.md#development) for the tests.

@@ -72,8 +72,9 @@ how to fix what doesn't. After that, just talk to it:
 > My projects are in ~/work. Add them to section 4 of CLAUDE.md, then find out why
 > the tests in web-app are so slow.
 
-The router runs an installed copy of the tools. To upgrade it, run `git pull` in
-the checkout and the second line again.
+The router runs an installed copy of the tools, so you can change the checkout
+without disturbing it. To upgrade, run `git pull` in the checkout and the second
+line again; `install.sh ~/my-router --back` returns to the version before.
 
 If your network needs a proxy, add `--proxy http://<host>:<port>` to the second
 line.

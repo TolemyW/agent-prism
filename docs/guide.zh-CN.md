@@ -57,11 +57,12 @@
 | `bin/dispatch.sh <name> <项目目录> <指令文件> --thread <slug> [--goal <文字>] [--kind claude\|codex] [--queue] [--dry-run]` | 启动一个 agent 并建好记录；`--queue` 只建记录 |
 | `bin/send.sh <name> <消息文件> [--force-busy]` | 存档并发送追加指令；agent 正在工作或等审批时拒绝。任务状态回到 `running` |
 | `bin/status.sh` | 列出 router 的 agent：状态、轮次、当前动作、你直接对它说过的话、它在等什么 |
-| `bin/task.py set <name> [--status <s>] [--waiting <谁：什么>] [--result <文字>] [--goal <文字>]` | 改事实 |
+| `bin/task.py set <name> [--status <s>] [--waiting <谁：什么>] [--result <文字>] [--goal <文字>] [--thread <slug>]` | 改事实 |
 | `bin/task.py show <name>` | 看事实，以及终端现在的情况 |
-| `bin/task.py archive <name> [--dry-run]` | 归档：记下会话编号，停掉它的进程，移除终端 |
+| `bin/task.py archive <name> [--without-session] [--dry-run]` | 归档：记下会话编号，停掉它的进程，移除终端 |
 | `bin/task.py said <name> [--noted]` | 看你在它终端里直接打的话；`--noted` 表示已经记下 |
 | `bin/task.py procs [<name>]`、`proc-add`、`proc-rm` | 列出登记的进程和是否还活着；登记；从清单里去掉 |
+| `bin/task.py render` | 手改过 `task.json` 后，重新生成 `TASKS.md` 里的任务表 |
 | `bin/tlog.py <task.md> "<一行>"` | 往任务的时间线加一行 |
 | `bin/resume.py [--dry-run] [--parent <t>] [name ...]` | 用 `claude --resume` 把 agent 接回到当前终端名下；写明名字时，归档过的也能接回 |
 | `bin/compact.py <name> [--dry-run] [--timeout 900]` | 让一个 agent 执行 `/compact`，报告前后的上下文占用 |
@@ -70,7 +71,7 @@
 
 每个文件开头都写了它具体做什么、什么情况下会拒绝。
 
-**task.py archive** 先确认会话文件在；不在就接不回来，所以什么都不改。然后对还活着的登记进程执行停止命令，有一个停不下来就保留终端。状态改成 `closed`，原来是 `waiting-user` 的不变。
+**task.py archive** 先确认会话文件在；不在就接不回来，所以什么都不改，除非加上 `--without-session`（比如 Codex 任务，它的会话没有记录）。然后对还活着的登记进程执行停止命令，有一个停不下来就保留终端。状态改成 `closed`，原来是 `waiting-user` 的不变。
 
 **resume.py** 按记录接回，不依赖运行时还记不记得那个终端。不写名字时，接回因重启丢了终端、或挂在别的终端名下的未完成任务；跳过正在工作或等审批的 agent、你主动结束的，以及归档或关闭的任务。想接回这些，写明名字就行。它不会启动服务，只打印启动命令。
 
@@ -117,6 +118,8 @@ install.sh <记录目录> [--init] [--runtime <键>] [--proxy <url>] [--board] [
 
 ### 还没有 `task.json` 的旧记录
 
+只有早先版本的 agent-prism 建的记录目录需要这一步：那时事实记在 `TASKS.md` 和 `task.md` 里，`tasks/<name>/` 下没有 `task.json`。新建的记录目录用不到。
+
 ```sh
 tools/migrate.py ~/my-router            # 只显示会做什么、哪些要人看
 tools/migrate.py ~/my-router --write    # 执行
@@ -150,8 +153,8 @@ tests/
 ```
 
 ```sh
-tests/run.sh                        # 工具、安装程序和 doctor
-node tests/board-switch.test.mjs    # 看板换窗格的逻辑
+tests/run.sh                        # 工具、安装程序和 doctor（需要 zsh）
+node tests/board-switch.test.mjs    # 看板换窗格的逻辑（需要 Node.js）
 ```
 
 测试用的是假的 `hc`、临时家目录和模拟的 Herdr 应用，不会碰你的终端和设置。

@@ -66,11 +66,12 @@ Run them in the records directory.
 | `bin/dispatch.sh <name> <project-dir> <prompt-file> --thread <slug> [--goal <text>] [--kind claude\|codex] [--queue] [--dry-run]` | Starts an agent and opens its record; `--queue` only opens the record |
 | `bin/send.sh <name> <message-file> [--force-busy]` | Stores and sends a follow-up; refused while the agent is working or blocked. The task is `running` again |
 | `bin/status.sh` | Lists the router's agents: state, turn, current activity, what you told them directly, what they wait for |
-| `bin/task.py set <name> [--status <s>] [--waiting <who: what>] [--result <text>] [--goal <text>]` | Changes the facts |
+| `bin/task.py set <name> [--status <s>] [--waiting <who: what>] [--result <text>] [--goal <text>] [--thread <slug>]` | Changes the facts |
 | `bin/task.py show <name>` | Shows the facts, and the terminal as it is now |
-| `bin/task.py archive <name> [--dry-run]` | Puts a task away: keeps its session ID, stops its processes, removes its terminal |
+| `bin/task.py archive <name> [--without-session] [--dry-run]` | Puts a task away: keeps its session ID, stops its processes, removes its terminal |
 | `bin/task.py said <name> [--noted]` | Shows what you typed into its terminal; `--noted` marks it as recorded |
 | `bin/task.py procs [<name>]`, `proc-add`, `proc-rm` | Lists the registered processes and whether they are alive; registers one; takes one off the list |
+| `bin/task.py render` | Makes the task tables in `TASKS.md` again, after a `task.json` was edited by hand |
 | `bin/tlog.py <task.md> "<line>"` | Adds a line to a task's timeline |
 | `bin/resume.py [--dry-run] [--parent <t>] [name ...]` | Brings agents back under this terminal with `claude --resume`; with a name, archived ones too |
 | `bin/compact.py <name> [--dry-run] [--timeout 900]` | Runs `/compact` in an agent; reports its context use before and after |
@@ -80,7 +81,8 @@ Run them in the records directory.
 Each file starts with a full description of what it does and when it refuses.
 
 **task.py archive** first sees that the session file is there. Without it the task
-could not be brought back, so nothing is changed. It then runs the stop command of
+could not be brought back, so nothing is changed, unless you add `--without-session`
+(as for a Codex task, whose sessions are not recorded). It then runs the stop command of
 each registered process that is alive; if one does not stop, the terminal stays.
 The status becomes `closed`, or stays `waiting-user`.
 
@@ -152,6 +154,10 @@ delete them by hand.
 
 ### Records from before `task.json`
 
+Only for a records directory set up by an earlier agent-prism, which kept the
+facts in `TASKS.md` and `task.md`: its `tasks/<name>/` folders have no `task.json`.
+A new records directory does not need this.
+
 ```sh
 tools/migrate.py ~/my-router            # shows what it would do, and what to look at
 tools/migrate.py ~/my-router --write    # does it
@@ -195,8 +201,8 @@ tests/
 ```
 
 ```sh
-tests/run.sh                        # the tools, the installer and the doctor
-node tests/board-switch.test.mjs    # the board's pane switching
+tests/run.sh                        # the tools, the installer and the doctor (needs zsh)
+node tests/board-switch.test.mjs    # the board's pane switching (needs Node.js)
 ```
 
 The tests use a stand-in for `hc`, a throwaway home directory and a simulated

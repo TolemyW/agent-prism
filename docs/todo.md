@@ -8,4 +8,6 @@ Left out on purpose for now. Pull requests are welcome.
 - **Processes** are registered by hand; nothing notices a service that an agent started without saying so. A port tells that something answers, not that it is the same program.
 - **Old versions** in `~/.local/share/agent-prism/versions/` are never deleted.
 - **The board** shows its own data as before. It does not show processes or what the user said directly.
-- **Linux** is untested.
+- **Linux** is untested, and `tests/run.sh` needs zsh.
+- **`tools/migrate.py`** is only for records from before `task.json`. It can go once nobody is likely to have such records.
+- **bash-screen** is optional, used only for the board's screen rows and `screen-stop.py`; the README does not mention it.

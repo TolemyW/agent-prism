@@ -51,7 +51,7 @@ cd ~/my-router && hc run claude
 
 > 我的项目都在 ~/work 下面，把它们加进 CLAUDE.md 第 4 节。然后查一下 web-app 的测试为什么这么慢。
 
-router 用的是装好的一份副本。要升级，就在仓库里 `git pull`，再跑一次第二行。
+router 用的是装好的一份副本，所以改仓库不会影响它。要升级，就在仓库里 `git pull`，再跑一次第二行；`install.sh ~/my-router --back` 可以退回上一个版本。
 
 网络要走代理的话，在第二行末尾加上 `--proxy http://<地址>:<端口>`。
 
